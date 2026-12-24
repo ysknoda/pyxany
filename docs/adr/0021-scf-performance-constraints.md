@@ -65,7 +65,73 @@ forces agree with the pre-change values within constraint 1 and
 
 ## Results
 
-(to be filled in by step 1 and after each change)
+### Baseline (step 1, 2026-12-24, code of 12dd9fe)
+
+Reference node, default settings, numba, 10 threads. Si123H100 is
+`pyxany cut --center Si1 --radius 8.1` + `passivate`. Both converged in 17
+iterations.
+
+| | Si47H60 | Si123H100 |
+|---|---|---|
+| atoms / basis functions / grid points | 107 / 966 / 1.08 M | 223 / 2414 / 2.23 M |
+| E_total (Ha) | -13542.049598 | -35411.114789 |
+| max force (Ha/Bohr) | 0.045365 | 0.084118 |
+| wall time | 861 s | 6267 s (1 h 44 min) |
+| one SCF iteration, median | 29.0 s | 211 s |
+| peak RSS | 7.1 GB | 6.9 GB |
+
+The machine was not idle: other processes used a median of 23 % of one core
+during the Si47H60 SCF, 130 % during its forces, and 174-241 % during the
+Si123H100 run, whose iterations spread over 195-246 s. The shares below are
+firmer than the absolute times of the larger run.
+
+| share of the wall time | Si47H60 | Si123H100 |
+|---|---|---|
+| block passes: density and potential matrices | 386 s, 45 % | 2945 s, 47 % |
+| of which evaluating chi | 61 s, 7 % | 251 s, 4 % |
+| Hartree summation (values and gradient) | 195 s, 23 % | 1190 s, 19 % |
+| force contractions over the dense chi and its gradient | 110 s, 13 % | 1100 s, 18 % |
+| S and T, and their gradient | 117 s, 14 % | 575 s, 9 % |
+| Becke weight gradient (forces) | 33 s, 4 % | 250 s, 4 % |
+| diagonalization, DIIS, commutator | 4 s, 0.5 % | 78 s, 1 % |
+
+The force row also holds the density pass that the forces repeat; the block row
+holds those of the final energy and the dipole.
+
+Recomputing chi, which the Context section blames, is a small part: the
+matrix products on the blocks, and moving their sub-matrices in and out of P
+and F, cost far more.
+
+### Candidates (step 2)
+
+Measured outside the package on the converged densities, on sampled grid
+blocks, points or pairs unless noted, and scaled to the full system
+(Si123H100, seconds per pass).
+
+| | change | present | candidate | effect on results |
+|---|---|---|---|---|
+| C1 | block screening with one reach per basis function instead of per atom, `basis_cutoff` 1e-7 (whole grid) | density 51.5, matrix 65.2 | 13.5, 17.3 | see below |
+| C2 | forces: reuse X = chi P for the Pulay term and grad rho, on the same blocks | 721 | 57 | identical algebra; 1.3e-13 (Pulay), 1.2e-10 of 5.6e4 (grad rho) |
+| C3 | Hartree kernel: tabulated recursion coefficients instead of a sqrt per harmonic | 46.2 | 21.8 | 4.5e-12 Ha/e |
+| C4 | S/T and gradient: parallel over atom pairs, not inside one pair (1000 pairs, 10 processes) | 210, 298 | 74, 132 | none expected |
+| C5 | compute the final density and V_H once, not again for forces and dipole | 2 density + 1 Hartree pass | 0 | none expected |
+
+C1, energy at a fixed density matrix, relative to a per-atom cutoff of 1e-10:
+
+| | per atom 1e-6 (present) | per function 1e-6 | per function 1e-7 |
+|---|---|---|---|
+| Si47H60 | +9.8e-7 Ha | -4.7e-6 Ha | +5.9e-8 Ha |
+| Si123H100 | +2.3e-7 Ha | not measured | +4.2e-7 Ha |
+
+At 1e-6 the per-function rule breaks constraint 1 on Si47H60. At 1e-7 the
+change from the present value is -9.2e-7 Ha (Si47H60) and +1.9e-7 Ha
+(Si123H100): inside the 1e-6 Ha limit, the first one barely.
+
+Tried and dropped: truncating the multipole order by distance (at 1e-9 Ha/e,
+99 % of the harmonics are still needed; same finding as step 8), smaller
+blocks (512 or 1024 points; no gain), and leaving the Becke gradient loop early
+once a cell factor is negligible (slower in the form tried).
+
 
 ## Consequences
 
