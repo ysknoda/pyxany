@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0a6 (2026-12-24, tag only, no GitHub release)
+
+Items T1 of the roadmap (ADR 0016). No computed energy or force changes.
 
 ### Added
 
