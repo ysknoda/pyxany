@@ -21,7 +21,7 @@ converged by a user.
 | `n_r`, `n_a` | molecular DV grid (n_r for the second row, scaled per element) | 30, 12 |
 | `n_r_by_element` | per-element radial size, overrides the ratio table | `{}` |
 | `pruning` | inner-shell angular reduction (below) | on, `auto` |
-| `basis_cutoff` | block-sparse basis (below) | 1e-6 |
+| `basis_cutoff` | block-sparse basis (below) | 1e-6 (per atom; since ADR 0021 1e-7, per function) |
 | `angular` | angular rule: `product` or `lebedev` | product |
 | `pair: {n_r, n_a}` | two-center S/T grids (was `pair_n_r`, `pair_n_a`) | 40, 14 |
 | `atom: {n_points}` | atom solver log grid: NAO basis, SAD, pseudo-H (was `basis.nao_n_r`) | 2000 |

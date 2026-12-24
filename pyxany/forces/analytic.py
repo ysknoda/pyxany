@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..basis.evaluate import chi_grad_matrix, chi_matrix
+from ..basis.evaluate import chi_grad_matrix
 from ..integrals import xc
 from ..integrals.coulomb import hartree_potential, nuclear_potential
 from ..integrals.overlap import overlap_kinetic_gradient
@@ -106,14 +106,9 @@ def compute_forces(result, config, project: bool | None = None) -> np.ndarray:
         alpha = alpha_on_points(pts, molecule, config.scf)  # float if uniform
         n_basis = len(basis)
 
-        # -- point-sized quantities on the whole rank-local grid -------------
-        # Only chi and its gradient D (n_points x n_basis, and x3) are large;
-        # they are built chunk by chunk below, so a 100-atom cluster (chi 8 GB,
-        # D 24 GB) fits the same memory budget as its SCF.
+        # density and Hartree potential of the final SCF density, already on the grid
+        rho, rho_a, rho_b, V_H = result.rho, result.rho_a, result.rho_b, result.V_H
         if result.unrestricted:
-            rho_a = result.terms.density(result.P_a)
-            rho_b = result.terms.density(result.P_b)
-            rho = rho_a + rho_b
             spins = (
                 (
                     result.P_a,
@@ -131,14 +126,10 @@ def compute_forces(result, config, project: bool | None = None) -> np.ndarray:
                 ),
             )
         else:
-            rho_a = rho_b = None
-            rho = result.terms.density(result.P)
             spins = (
                 (result.P, xc.potential(rho, alpha), result.eps, result.C, result.occupations),
             )
-
         rho_full = _full_density(grid, rho)
-        V_H = hartree_potential(grid, rho_full, positions, l_max=config.grid.l_max, eval_points=pts)
         v_nuc = nuclear_potential(pts, positions, molecule.charges)
         # embedding charges: a fixed potential, so they enter wherever v_nuc
         # does on the grid but not in the Hellmann-Feynman term (ADR 0010)
@@ -151,33 +142,32 @@ def compute_forces(result, config, project: bool | None = None) -> np.ndarray:
         grad = np.zeros((len(molecule), 3))
         grad += hellmann_feynman_gradient(molecule, pts, wts, rho)
 
-        by_atom: dict[int, list[int]] = {}
-        for mu, f in enumerate(basis):
-            by_atom.setdefault(f.atom_idx, []).append(mu)
+        atom_of = np.array([f.atom_idx for f in basis])
         W_total = np.zeros_like(result.P)
         for _, _, eps_s, C_s, occ_s in spins:
             W_total += energy_weighted_density(C_s, eps_s, occ_s)
 
-        # grad rho per spin channel, filled chunk by chunk for the grid term
+        # grad rho per spin channel, filled block by block for the grid term.
+        # Pulay: potential matrices are built on the DV grid, so only they are
+        # differentiated here; T and S below. Both need D_mu (chi P)_mu, so the
+        # product with P is formed once per block (ADR 0021 C2).
         grad_rho_s = [np.zeros((len(pts), 3)) for _ in spins]
         chunk = _force_chunk(n_basis, config.grid.memory_budget_mb, len(pts))
-        for start in range(0, len(pts), chunk):
-            c = slice(start, min(start + chunk, len(pts)))
+        for idx, act, chi in result.terms.point_blocks(chunk):
             with timer("forces.gradients"):
-                chi_c = chi_matrix(basis, positions, pts[c])  # (nc, nb)
-                D_c = chi_grad_matrix(basis, positions, pts[c])  # (nc, nb, 3)
-            w_c = wts[c]
-            for s_i, (P_s, v_xc_s, _, _, _) in enumerate(spins):
-                # -- Pulay: potential matrices are built on the DV grid, so
-                # only they are differentiated here; T and S below.
-                v_chi = (v_nuc[c] + V_H[c] + v_xc_s[c])[:, None] * chi_c
-                for ai, idx in by_atom.items():
-                    Dw = D_c[:, idx, :] * w_c[:, None, None]
-                    M_v = np.einsum("kax,kn->anx", Dw, v_chi, optimize=True)
-                    grad[ai] -= 2.0 * np.einsum("an,anx->x", P_s[idx], M_v, optimize=True)
-                grad_rho_s[s_i][c] = 2.0 * np.einsum(
-                    "kmx,mn,kn->kx", D_c, P_s, chi_c, optimize=True
+                # component-major, so that each Cartesian slice is contiguous
+                D = np.empty((3, len(idx), len(act)))
+                chi_grad_matrix(
+                    [basis[m] for m in act], positions, pts[idx], out=D.transpose(1, 2, 0)
                 )
+            block = np.ix_(act, act)
+            for s_i, (P_s, v_xc_s, _, _, _) in enumerate(spins):
+                X = chi @ P_s[block]
+                wv = wts[idx] * (v_nuc[idx] + V_H[idx] + v_xc_s[idx])
+                for x in range(3):
+                    DX = D[x] * X
+                    grad_rho_s[s_i][idx, x] = 2.0 * DX.sum(axis=1)
+                    np.add.at(grad[:, x], atom_of[act], -2.0 * (wv @ DX))
 
         # -- grid motion: Becke weights and atom-centered points move with R --
         with timer("forces.grid"):
@@ -344,8 +334,8 @@ def _grid_motion_gradient(
 
 
 def _force_chunk(n_basis: int, budget_mb: float, n_points: int) -> int:
-    """Points per force chunk: chi, its gradient D and v*chi (5 x n_basis doubles)."""
-    per_point = 5 * n_basis * 8
+    """Points per dense force chunk: chi, its gradient D, chi P and D * chi P."""
+    per_point = 6 * n_basis * 8
     return int(min(n_points, max(1000, budget_mb * 1024**2 // per_point)))
 
 

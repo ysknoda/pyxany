@@ -345,7 +345,7 @@ def test_chunked_force_evaluation_matches_a_single_chunk():
 
     molecule = make_molecule("h2o_c1", ASYMMETRIC_WATER)
     cfg = make_config(basis={"set": "dz"}, scf={"max_iter": 80, "e_tol": 1e-9, "d_tol": 1e-8},
-                      forces={"enabled": True})
+                      grid={"basis_cutoff": 0.0}, forces={"enabled": True})
     result = run_scf(molecule, build_basis(molecule, cfg), cfg, verbose=0)
     whole = compute_forces(result, cfg, project=False)
     n_points = len(result.grid.local_points)
@@ -357,6 +357,22 @@ def test_chunked_force_evaluation_matches_a_single_chunk():
         analytic._force_chunk = saved
     assert n_points > 5 * 997
     assert np.abs(split - whole).max() < 1e-12
+
+
+@pytest.mark.parametrize("unrestricted", [False, True])
+def test_forces_on_screened_blocks_match_the_dense_ones(unrestricted):
+    """Two waters 6 Angstrom apart, so blocks do drop functions (ADR 0021 C2)."""
+    far = [(s, x + 6.0, y, z) for s, x, y, z in ASYMMETRIC_WATER]
+    molecule = make_molecule("2h2o", ASYMMETRIC_WATER + far)
+    forces = {}
+    for cut in (0.0, 1e-7):
+        cfg = make_config(basis={"set": "dz"}, grid={"n_r": 25, "n_a": 10, "basis_cutoff": cut},
+                          scf={"e_tol": 1e-10, "d_tol": 1e-9, "unrestricted": unrestricted})
+        result = run_scf(molecule, build_basis(molecule, cfg), cfg, verbose=0)
+        assert result.converged
+        forces[cut] = compute_forces(result, cfg, project=False)
+    assert result.terms.sparsity["kept_fraction"] < 0.95
+    assert np.abs(forces[1e-7] - forces[0.0]).max() < 1e-6
 
 
 def test_uks_forces_equal_rks_forces_for_a_closed_shell():

@@ -23,7 +23,7 @@ def test_every_grid_has_a_default_and_partial_blocks_are_completed():
     assert g.guess == {"n_r": 80, "n_a": 14}
     assert g.one_center == {"n_r": 400}
     assert g.pruning == {"enabled": True, "regions": "auto"}
-    assert g.basis_cutoff == 1e-6
+    assert g.basis_cutoff == 1e-7
 
 
 @pytest.mark.parametrize(
@@ -169,6 +169,50 @@ def test_sparse_terms_match_dense_ones(two_waters):
     v = rng.normal(size=grid.n_local)
     M_d, M_s = dense.potential_matrix(v), sparse.potential_matrix(v)
     assert np.abs(M_d - M_s).max() < 1e-5 * np.abs(M_d).max()
+
+
+@pytest.mark.parametrize("name", ["dzp", "631gd", "nao"])
+def test_function_reach_bounds_every_function(name):
+    """Beyond its reach no function exceeds the tolerance, whatever the direction."""
+    from pyxany.basis.evaluate import chi_matrix
+    from pyxany.scf.grid_terms import basis_reach, function_reach
+
+    mol = make_molecule("sih4", [("Si", 0, 0, 0), ("H", 0.85, 0.85, 0.85)])
+    basis = build_basis(mol, make_config(basis={"set": name}))
+    tol = 1e-7
+    reach = function_reach(basis, mol, tol)
+    dirs = np.random.default_rng(3).normal(size=(400, 3))
+    dirs /= np.linalg.norm(dirs, axis=1)[:, None]
+    for mu, f in enumerate(basis):
+        center = mol.positions[f.atom_idx]
+        for extra in (0.0, 0.5, 5.0):
+            chi = chi_matrix([f], mol.positions, center + (reach[mu] + extra) * dirs)
+            assert np.abs(chi).max() < tol
+        assert np.abs(chi_matrix([f], mol.positions,
+                                 center + (reach[mu] - 0.5) * dirs)).max() > 0.1 * tol
+    # one reach for all m of a shell, so the screening does not depend on the axes
+    shells = {}
+    for mu, f in enumerate(basis):
+        shells.setdefault((f.atom_idx, f.l, round(float(f.g(np.array([1.0]))[0]), 12)),
+                          set()).add(reach[mu])
+    assert all(len(v) == 1 for v in shells.values())
+    per_atom = basis_reach(basis, mol, tol)
+    for a in range(len(mol)):
+        assert per_atom[a] == max(reach[m] for m, f in enumerate(basis) if f.atom_idx == a)
+
+
+def test_core_functions_are_dropped_before_valence_ones(h2o):
+    """Screening acts on single functions: a block may keep part of an atom's basis."""
+    from pyxany.scf.grid_terms import SparseBlocks, function_reach
+
+    basis = build_basis(h2o, make_config())
+    reach = function_reach(basis, h2o, 1e-7)
+    # a small cloud 5 Bohr from the oxygen: past its 1s (2.5), inside its 2s, 2p
+    points = h2o.positions[0] + [0.0, 0.0, 5.0] + np.random.default_rng(1).random((50, 3))
+    [(idx, act)] = SparseBlocks(basis, h2o, points, 1e-7, 4096.0).layout
+    assert len(idx) == 50 and list(act) == [m for m in range(len(basis)) if reach[m] > 4.0]
+    kept = [m for m in act if basis[m].atom_idx == 0]
+    assert 0 < len(kept) < sum(f.atom_idx == 0 for f in basis)
 
 
 def test_sparse_scf_reproduces_the_dense_energy(two_waters):

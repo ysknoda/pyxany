@@ -198,48 +198,102 @@ def test_analytic_hartree_gradient_leaves_forces_unchanged(h2o, monkeypatch):
     assert np.abs(F_exact - F_fd).max() < 1e-7
 
 
-def test_compiled_basis_hessian_matches_finite_differences(h2o):
+@pytest.fixture
+def every_l():
+    """Slater functions with l = 0..3 on three atoms (one bare), no symmetry."""
+    from conftest import make_molecule
+    from pyxany.basis.types import STO
+
+    mol = make_molecule("m", [("O", 0.0, 0.1, 0.0), ("Si", 0.4, 1.3, -0.7), ("H", 1.5, -0.2, 0.6)])
+    basis = [STO(atom_idx=a, n=n, l=l, m=m, zeta=z)
+             for a, shells in ((0, ((1, 0, 7.6), (2, 1, 2.2), (3, 2, 2.0))),
+                               (1, ((3, 0, 1.6), (3, 1, 1.4), (4, 3, 1.9), (3, 0, 1.1))))
+             for n, l, z in shells for m in range(-l, l + 1)]
+    return mol, basis
+
+
+def _serial(monkeypatch):
+    """Send S and T through the one-pair-at-a-time routines."""
+    from pyxany.integrals import overlap
+
+    monkeypatch.setattr(overlap, "pair_kernels", lambda basis: None)
+
+
+def test_pair_kernels_match_the_reference_blocks(every_l, monkeypatch):
     _numba_or_skip()
-    from pyxany.basis.evaluate import chi_grad_matrix, chi_hess_matrix
+    from pyxany.integrals.overlap import build_overlap_kinetic
 
-    basis = build_basis(h2o, make_config(basis={"set": "dzp"}))
-    rng = np.random.default_rng(3)
-    pts = rng.normal(scale=1.5, size=(400, 3))
-    H = chi_hess_matrix(basis, h2o.positions, pts)
-    h = 1e-5
-    fd = np.empty_like(H)
-    for x in range(3):
-        e = np.zeros(3)
-        e[x] = h
-        fd[..., x] = (chi_grad_matrix(basis, h2o.positions, pts + e)
-                      - chi_grad_matrix(basis, h2o.positions, pts - e)) / (2 * h)
-    assert np.abs(H - fd).max() < 1e-6 * np.abs(fd).max()
-    assert np.abs(H - H.transpose(0, 1, 3, 2)).max() < 1e-10 * np.abs(H).max()
+    mol, basis = every_l
+    S, T = build_overlap_kinetic(mol, basis)
+    _serial(monkeypatch)
+    S0, T0 = build_overlap_kinetic(mol, basis)
+    assert np.abs(S0[:9, 9:]).max() > 0.05                  # the blocks are not empty
+    assert np.abs(S - S0).max() < 1e-13
+    assert np.abs(T - T0).max() < 1e-12
 
 
-def test_exact_two_center_gradient_matches_finite_differences(h2o):
+def test_exact_pair_gradient_matches_finite_differences(every_l, monkeypatch):
     """Basis Hessians, moving sub-grid and Becke-weight terms together."""
     _numba_or_skip()
-    from pyxany.integrals.twocenter import overlap_kinetic_2c, overlap_kinetic_2c_gradient
+    from pyxany.integrals.overlap import build_overlap_kinetic, overlap_kinetic_gradient
 
-    basis = build_basis(h2o, make_config(basis={"set": "dzp"}))
-    fa = [f for f in basis if f.atom_idx == 0]
-    fb = [f for f in basis if f.atom_idx == 1]
-    A, B = h2o.positions[0], h2o.positions[1]
-    rA, rB = h2o[0].grid_radius(), h2o[1].grid_radius()
+    mol, basis = every_l
     rng = np.random.default_rng(4)
-    Pb = rng.normal(size=(len(fa), len(fb)))
-    Wb = rng.normal(size=(len(fa), len(fb)))
-    exact = overlap_kinetic_2c_gradient(fa, fb, A, B, rA, rB, Pb, Wb)
-    fd = np.empty(3)
+    P, W = rng.normal(size=(2, len(basis), len(basis)))
+    P, W = P + P.T, W + W.T
+    exact = overlap_kinetic_gradient(mol, basis, P, W)
+    h, fd = 1e-4, np.zeros((3, 3))
+    for a in range(3):
+        for x in range(3):
+            value = []
+            for step in (h, -h):
+                moved = mol.copy()
+                moved[a].pos[x] += step
+                S, T = build_overlap_kinetic(moved, basis)
+                value.append(np.sum(P * T) - np.sum(W * S))
+            fd[a, x] = (value[0] - value[1]) / (2 * h)
+    assert np.abs(exact).max() > 0.1
+    assert np.abs(exact - fd).max() < 1e-6 * np.abs(fd).max()
+    assert np.abs(exact.sum(axis=0)).max() < 1e-12
+    # what a run without numba, or with another kind of basis, uses
+    _serial(monkeypatch)
+    assert np.abs(overlap_kinetic_gradient(mol, basis, P, W) - exact).max() \
+        < 1e-6 * np.abs(exact).max()
+
+
+def test_hartree_gradient_matches_finite_differences_of_the_potential(h2o):
+    """Inside the first node, between the nodes and beyond the last one."""
+    _numba_or_skip()
+    from pyxany.grid.molecular import grid_from_config
+    from pyxany.integrals.coulomb import evaluate_hartree, hartree_multipoles
+
+    grid = grid_from_config(h2o, make_config(grid={"n_r": 25, "n_a": 10}).grid)
+    d = np.linalg.norm(grid.points - h2o.positions[1] - [0.3, 0.1, 0.2], axis=1)
+    v = hartree_multipoles(grid, np.exp(-1.4 * d), 9)
+    rng = np.random.default_rng(5)
+    far = 1.2 * max(r[-1] for r in grid.radii)
+    points = np.vstack([rng.normal(scale=2.0, size=(100, 3)),
+                        far * rng.normal(size=(20, 3)) + [far, 0, 0]])
+
+    def potential(p):
+        return evaluate_hartree(p, h2o.positions, grid.radii, v, 9)
+
+    exact = evaluate_hartree(points, h2o.positions, grid.radii, v, 9, gradient=True)
     h = 1e-4
-    for x in range(3):
-        e = np.zeros(3)
-        e[x] = h
-        Sp, Tp = overlap_kinetic_2c(fa, fb, A, B + e, rA, rB)
-        Sm, Tm = overlap_kinetic_2c(fa, fb, A, B - e, rA, rB)
-        fd[x] = (np.sum(Pb * (Tp - Tm)) - np.sum(Wb * (Sp - Sm))) / (2 * h)
-    assert np.abs(exact - fd).max() < 1e-7 * max(1.0, np.abs(fd).max())
+    fd = np.stack([(potential(points + h * e) - potential(points - h * e)) / (2 * h)
+                   for e in np.eye(3)], axis=1)
+    assert np.abs(exact - fd).max() < 1e-6 * np.abs(fd).max()
+    # inside the first node of the oxygen (r_0 ~ 1e-5 Bohr)
+    r0 = grid.radii[0][0]
+    inside = h2o.positions[0] + 0.5 * r0 * np.array([[1.0, 0.3, 0.2], [-0.2, 0.9, 0.1]])
+    h = 0.05 * r0
+    fd = np.stack([(potential(inside + h * e) - potential(inside - h * e)) / (2 * h)
+                   for e in np.eye(3)], axis=1)
+    got = evaluate_hartree(inside, h2o.positions, grid.radii, v, 9, gradient=True)
+    assert np.abs(got - fd).max() < 1e-5
+    at_nucleus = evaluate_hartree(h2o.positions, h2o.positions, grid.radii, v, 9)
+    near = evaluate_hartree(h2o.positions + 1e-9, h2o.positions, grid.radii, v, 9)
+    assert np.abs(at_nucleus - near).max() < 1e-7
 
 
 def test_compiled_alpha_field_matches_numpy():

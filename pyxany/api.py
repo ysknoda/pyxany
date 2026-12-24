@@ -424,7 +424,7 @@ def single_point(cfg: Config, molecule, *, restart=None, checkpoint=None) -> Run
             forces = compute_forces(scf, cfg)
             residual = compute_forces.last_translation_residual
     if cfg.properties.dipole:
-        dipole = dipole_moment(molecule, scf.grid, scf.terms.density(scf.P))
+        dipole = dipole_moment(molecule, scf.grid, scf.rho)
     return RunResult(scf, cfg, forces, dipole, residual)
 
 

@@ -1,6 +1,6 @@
 # 0021. SCF performance: constraints and acceptance
 
-- Status: Proposed
+- Status: Accepted (implemented 2026-12-25)
 - Date: 2026-11-17
 - Decisions: Q88, Q99, Q105
 - Roadmap item: A3 (ADR 0016)
@@ -132,6 +132,54 @@ Tried and dropped: truncating the multipole order by distance (at 1e-9 Ha/e,
 blocks (512 or 1024 points; no gain), and leaving the Becke gradient loop early
 once a cell factor is negligible (slower in the form tried).
 
+### Implementation (step 3, 2026-12-25)
+
+C1 to C5 are in, C1 with the default `basis_cutoff` 1e-7. Same node, inputs
+and settings as the baseline; both runs again converge in 17 iterations.
+
+| | Si47H60 before | after | Si123H100 before | after |
+|---|---|---|---|---|
+| wall time | 861 s | 250 s | 6267 s | 1381 s (23 min) |
+| one SCF iteration, median | 29.0 s | 9.95 s | 211 s | 53.0 s |
+| peak RSS | 7.1 GB | 1.4 GB | 6.9 GB | 3.7 GB |
+| density matrix passes (SCF) | 151 s | 42 s | 1203 s | 230 s |
+| potential matrix passes (SCF) | 189 s | 50 s | 1470 s | 293 s |
+| Hartree potential (SCF) | 150 s | 73 s | 968 s | 317 s |
+| S and T | 38 s | 5 s | 219 s | 26 s |
+| forces, all terms | 268 s | 58 s | 1951 s | 353 s |
+
+Other processes used on average 0.7 (before) and 0.9 (after) of a core in the
+Si47H60 runs, but 2.0 and 0.35 in the Si123H100 runs: part of the factor 4.5
+of the larger cluster is the quieter machine. The factor 3.5 of the smaller
+one is not.
+
+Acceptance, converged SCF against the baseline:
+
+| | limit | Si47H60 | Si123H100 |
+|---|---|---|---|
+| change of E_total (Ha) | 1e-6 | -9.5e-7 | -3.2e-7 |
+| largest change of a force component (Ha/Bohr) | 1e-5 | 4.3e-7 | 4.5e-7 |
+
+Both pass, Si47H60 barely. By the fixed-density table above, that change is
+mostly the error of the old per-atom screening, not of the new one. The largest
+change among the bundled examples is +5.1e-8 Ha and 3.4e-8 Ha/Bohr
+(Mg19O6, embedded).
+
+Notes:
+
+- The reach of a shell comes from its radial part and the addition theorem, so
+  it does not depend on the orientation of the molecule.
+- C4 covers Slater bases with numba. Numerical and Gaussian bases, and runs
+  without numba, keep the serial pair loop.
+- The new pair kernels add a one-off compilation of about 4.5 s each, cached
+  afterwards.
+- The code for the Hessian of the basis functions, used only by the old
+  kinetic-energy gradient, is removed.
+- An input that sets `basis_cutoff: 1e-6` explicitly is now less accurate than
+  before (table above).
+
+What is left on Si123H100: Hartree sums 28 % (values and gradient), density and
+potential matrices 38 %, the Becke weight gradient 14 %, diagonalization 3 %.
 
 ## Consequences
 

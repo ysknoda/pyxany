@@ -170,137 +170,6 @@ def _chi_grad_block(norms, zetas, powers_n, lm_index, d, r, out, cols,
             out[k, col, 2] = radial * dz + g * sz
 
 
-@nb.njit(cache=True, parallel=True, fastmath=True)
-def _chi_hess_block(norms, zetas, powers_n, lm_index, d, r, out, cols,
-                    offsets, counts, coeffs, powers):
-    """Fill ``out[:, cols, i, j]`` with the STO Hessian w.r.t. the electron.
-
-    With ``chi = g(r) S(x)`` and ``h = g'/r``:
-    ``H_ij = (h'/r) x_i x_j S + h (delta_ij S + x_i d_j S + x_j d_i S) + g d_ij S``,
-    ``h'/r = (g'' - g'/r) / r^2``. Undefined on the nucleus itself (cusp);
-    points there are guarded but should not occur on a pair grid.
-    """
-    n_pts = d.shape[0]
-    n_f = norms.shape[0]
-    for k in nb.prange(n_pts):
-        xs = np.empty(3)
-        xs[0] = d[k, 0]
-        xs[1] = d[k, 1]
-        xs[2] = d[k, 2]
-        rk = r[k]
-        rs = rk if rk > 1e-14 else 1e-14
-        dS = np.empty(3)
-        d2S = np.empty((3, 3))
-        for j in range(n_f):
-            e = norms[j] * np.exp(-zetas[j] * rk)
-            p = powers_n[j]
-            z = zetas[j]
-            g = e * _ipow(rk, p)
-            # g' and g'' of r^p e^(-z r)
-            dg = e * ((p * _ipow(rk, p - 1) if p > 0 else 0.0) - z * _ipow(rk, p))
-            d2g = e * (z * z * _ipow(rk, p)
-                       - (2.0 * z * p * _ipow(rk, p - 1) if p > 0 else 0.0)
-                       + (p * (p - 1) * _ipow(rk, p - 2) if p > 1 else 0.0))
-            h = dg / rs
-            hp = (d2g - h) / (rs * rs)
-            idx = lm_index[j]
-            o = offsets[idx]
-            s = 0.0
-            for a in range(3):
-                dS[a] = 0.0
-                for b in range(3):
-                    d2S[a, b] = 0.0
-            for t in range(counts[idx]):
-                c = coeffs[o + t]
-                pw0 = powers[o + t, 0]
-                pw1 = powers[o + t, 1]
-                pw2 = powers[o + t, 2]
-                m0 = _ipow(xs[0], pw0)
-                m1 = _ipow(xs[1], pw1)
-                m2 = _ipow(xs[2], pw2)
-                s += c * m0 * m1 * m2
-                # first derivatives
-                f0 = pw0 * _ipow(xs[0], pw0 - 1) if pw0 > 0 else 0.0
-                f1 = pw1 * _ipow(xs[1], pw1 - 1) if pw1 > 0 else 0.0
-                f2 = pw2 * _ipow(xs[2], pw2 - 1) if pw2 > 0 else 0.0
-                s0 = pw0 * (pw0 - 1) * _ipow(xs[0], pw0 - 2) if pw0 > 1 else 0.0
-                s1 = pw1 * (pw1 - 1) * _ipow(xs[1], pw1 - 2) if pw1 > 1 else 0.0
-                s2 = pw2 * (pw2 - 1) * _ipow(xs[2], pw2 - 2) if pw2 > 1 else 0.0
-                dS[0] += c * f0 * m1 * m2
-                dS[1] += c * m0 * f1 * m2
-                dS[2] += c * m0 * m1 * f2
-                d2S[0, 0] += c * s0 * m1 * m2
-                d2S[1, 1] += c * m0 * s1 * m2
-                d2S[2, 2] += c * m0 * m1 * s2
-                d2S[0, 1] += c * f0 * f1 * m2
-                d2S[0, 2] += c * f0 * m1 * f2
-                d2S[1, 2] += c * m0 * f1 * f2
-            d2S[1, 0] = d2S[0, 1]
-            d2S[2, 0] = d2S[0, 2]
-            d2S[2, 1] = d2S[1, 2]
-            col = cols[j]
-            for a in range(3):
-                for b in range(3):
-                    v = hp * xs[a] * xs[b] * s + h * (xs[a] * dS[b] + xs[b] * dS[a]) \
-                        + g * d2S[a, b]
-                    if a == b:
-                        v += h * s
-                    out[k, col, a, b] = v
-
-
-@nb.njit(cache=True, parallel=True, fastmath=True)
-def pair_gradient_terms(fixed_v, fixed_g, mov_v, mov_g, mov_h, C, D, sign, F, dF):
-    """Per-point integrand and its derivative for the two-center S/T gradient.
-
-    ``fixed_*`` are the functions that do not move relative to the point,
-    ``mov_*`` (value, gradient, Hessian) those that do; ``C`` and ``D``
-    are the T and S coefficient matrices oriented (fixed, moving).
-    ``F = 1/2 C : (grad f . grad m) - D : (f m)`` and
-    ``dF = sign * (1/2 C : (grad f . H_m) - D : (f grad m))``.
-    """
-    n_pts = fixed_v.shape[0]
-    nf = fixed_v.shape[1]
-    nm = mov_v.shape[1]
-    for k in nb.prange(n_pts):
-        f_val = 0.0
-        d0 = 0.0
-        d1 = 0.0
-        d2 = 0.0
-        for i in range(nf):
-            fv = fixed_v[k, i]
-            fx = fixed_g[k, i, 0]
-            fy = fixed_g[k, i, 1]
-            fz = fixed_g[k, i, 2]
-            for j in range(nm):
-                c = 0.5 * C[i, j]
-                dd = D[i, j]
-                f_val += c * (fx * mov_g[k, j, 0] + fy * mov_g[k, j, 1] + fz * mov_g[k, j, 2]) \
-                    - dd * fv * mov_v[k, j]
-                d0 += c * (fx * mov_h[k, j, 0, 0] + fy * mov_h[k, j, 1, 0]
-                           + fz * mov_h[k, j, 2, 0]) - dd * fv * mov_g[k, j, 0]
-                d1 += c * (fx * mov_h[k, j, 0, 1] + fy * mov_h[k, j, 1, 1]
-                           + fz * mov_h[k, j, 2, 1]) - dd * fv * mov_g[k, j, 1]
-                d2 += c * (fx * mov_h[k, j, 0, 2] + fy * mov_h[k, j, 1, 2]
-                           + fz * mov_h[k, j, 2, 2]) - dd * fv * mov_g[k, j, 2]
-        F[k] = f_val
-        dF[k, 0] = sign * d0
-        dF[k, 1] = sign * d1
-        dF[k, 2] = sign * d2
-
-
-def chi_hess_block(norms, zetas, powers_n, l_arr, m_arr, d, r, out, cols):
-    """Hessian counterpart of :func:`chi_block` (``out`` is (n_pts, nb, 3, 3))."""
-    lm_index = np.array([index_of(int(l), int(m)) for l, m in zip(l_arr, m_arr)], np.int64)
-    _chi_hess_block(np.ascontiguousarray(norms, np.float64),
-                    np.ascontiguousarray(zetas, np.float64),
-                    np.ascontiguousarray(powers_n, np.int64),
-                    lm_index,
-                    np.ascontiguousarray(d, np.float64),
-                    np.ascontiguousarray(r, np.float64),
-                    out, np.ascontiguousarray(cols, np.int64),
-                    _OFFSETS, _COUNTS, _COEFFS, _POWERS)
-
-
 def chi_grad_block(norms, zetas, powers_n, l_arr, m_arr, d, r, out, cols):
     """Gradient counterpart of :func:`chi_block` (``out`` is (n_pts, nb, 3))."""
     lm_index = np.array([index_of(int(l), int(m)) for l, m in zip(l_arr, m_arr)], np.int64)
@@ -454,226 +323,236 @@ def becke_own_cell(points, owner, centers, a, inv_r, stiffness, out):
 # --------------------------------------------------------------------------
 # Hartree potential: sum of every atom's multipole expansion at each point
 # --------------------------------------------------------------------------
-@nb.njit(parallel=True, cache=True)
-def hartree_evaluate(points, centers, knots, n_knots, coefs, v_first, v_last, l_max, norms,
-                     out):
-    """``V(r_k) = sum_A sum_lm v^A_lm(|r_k - R_A|) Y_lm`` (see integrals/coulomb.py).
+def harmonic_recursion_table(l_max):
+    """``(diag, up, down)`` of the solid-harmonic recursion on the unit sphere.
+
+    ``S_l,l = diag_l (x S_l-1,l-1 - y S_l-1,-(l-1))`` (and its sine partner),
+    ``S_lm = up_lm z S_l-1,m - down_lm S_l-2,m``: the recursion of
+    basis/solid_harmonics.py with its square roots taken once, not per point.
+    """
+    n_lm = (l_max + 1) ** 2
+    diag, up, down = np.zeros(l_max + 1), np.zeros(n_lm), np.zeros(n_lm)
+    for l in range(1, l_max + 1):
+        diag[l] = np.sqrt((2.0 * l - 1.0) / (2.0 * l))
+        for m in range(-(l - 1), l):
+            c = l * l + m + l
+            den = np.sqrt(l * l - m * m)
+            up[c] = (2.0 * l - 1.0) / den
+            if abs(m) <= l - 2:
+                down[c] = np.sqrt((l - 1.0) ** 2 - m * m) / den
+    return diag, up, down
+
+
+#: Sums over (l, m) may be reordered (SIMD); no other fast-math assumption.
+_SUM = {"reassoc", "contract", "nsz"}
+#: Points handled together, so that one atom's spline table stays in cache.
+_BATCH = 64
+
+
+@nb.njit(cache=True)
+def _segment(knots, n, r):
+    """Index ``i`` with ``knots[i] <= r < knots[i + 1]``, for r inside the knots."""
+    lo = 0
+    hi = n - 1
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if knots[mid] <= r:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+@nb.njit(parallel=True, cache=True, fastmath=_SUM)
+def hartree_evaluate(points, centers, knots, n_knots, coefs, v_first, v_last, l_max,
+                     diag, up, down, out):
+    """``V(r_k) = sum_A sum_lm v^A_lm(|r_k - R_A|) S_lm(u)`` (see integrals/coulomb.py).
 
     ``knots[A, :n_knots[A]]`` and ``coefs[A, :, :n_knots[A] - 1]`` are the
     cubic-spline breakpoints and coefficients (scipy's ``CubicSpline.c``
     layout) of atom A's radial multipole potentials, zero-padded to a common
-    length; inside the first node V_l ~ r^l, beyond the last V_l ~ r^-(l+1).
-    Solid harmonics are built by the same recursion as
-    basis/solid_harmonics.py, one point at a time, so no (n_lm, n_points)
-    array is ever formed.
+    length and already multiplied by the normalization of ``Y_lm``; inside the
+    first node V_l ~ r^l, beyond the last V_l ~ r^-(l+1). ``u`` is the unit
+    vector from the atom to the point.
     """
     n_pts = points.shape[0]
     n_at = centers.shape[0]
     n_lm = (l_max + 1) * (l_max + 1)
-    for k in nb.prange(n_pts):
+    for q in nb.prange((n_pts + _BATCH - 1) // _BATCH):
+        first = q * _BATCH
+        last = min(n_pts, first + _BATCH)
         S = np.empty(n_lm)
-        v = np.empty(n_lm)
-        acc = 0.0
+        S[0] = 1.0
+        for k in range(first, last):
+            out[k] = 0.0
         for A in range(n_at):
-            x = points[k, 0] - centers[A, 0]
-            y = points[k, 1] - centers[A, 1]
-            z = points[k, 2] - centers[A, 2]
-            r2 = x * x + y * y + z * z
-            r = np.sqrt(r2)
             nk = n_knots[A]
             r0 = knots[A, 0]
-            rl_ = knots[A, nk - 1]
-            # -- radial multipole potentials at r --------------------------
-            if r < r0:
-                ratio = r / r0
-                for l in range(l_max + 1):
-                    p = ratio ** l
-                    for c in range(l * l, (l + 1) * (l + 1)):
-                        v[c] = v_first[A, c] * p
-            elif r > rl_:
-                for l in range(l_max + 1):
-                    p = (rl_ / r) ** (l + 1)
-                    for c in range(l * l, (l + 1) * (l + 1)):
-                        v[c] = v_last[A, c] * p
-            else:
-                lo = 0
-                hi = nk - 1
-                while hi - lo > 1:             # knots[A, lo] <= r < knots[A, hi]
-                    mid = (lo + hi) // 2
-                    if knots[A, mid] <= r:
-                        lo = mid
-                    else:
-                        hi = mid
-                seg = lo
-                t = r - knots[A, lo]
-                for c in range(n_lm):
-                    v[c] = ((coefs[A, 0, seg, c] * t + coefs[A, 1, seg, c]) * t
-                            + coefs[A, 2, seg, c]) * t + coefs[A, 3, seg, c]
-            # -- solid harmonics, then V += sum v_lm Y_lm --------------------
-            S[0] = 1.0
-            for l in range(1, l_max + 1):
-                f = np.sqrt((2.0 * l - 1.0) / (2.0 * l))
-                cc = (l - 1) * (l - 1) + 2 * (l - 1)     # column of (l-1, l-1)
-                cs = (l - 1) * (l - 1)                   # column of (l-1, -(l-1))
-                pc = S[cc]
-                ps = S[cs] if l > 1 else 0.0
-                S[l * l + 2 * l] = f * (x * pc - y * ps)
-                S[l * l] = f * (y * pc + x * ps)
-                for m in range(-(l - 1), l):
-                    num = (2.0 * l - 1.0) * z * S[(l - 1) * (l - 1) + m + l - 1]
-                    if l >= 2 and abs(m) <= l - 2:
-                        num -= (np.sqrt((l - 1.0) ** 2 - m * m) * r2
-                                * S[(l - 2) * (l - 2) + m + l - 2])
-                    S[l * l + m + l] = num / np.sqrt(l * l - m * m)
-            acc += v[0] * norms[0]
-            if r > 1e-300:
-                inv = 1.0 / r
-                rl = 1.0
+            r_last = knots[A, nk - 1]
+            for k in range(first, last):
+                x = points[k, 0] - centers[A, 0]
+                y = points[k, 1] - centers[A, 1]
+                z = points[k, 2] - centers[A, 2]
+                r = np.sqrt(x * x + y * y + z * z)
+                inv = 1.0 / max(r, 1e-300)
+                x *= inv
+                y *= inv
+                z *= inv
                 for l in range(1, l_max + 1):
-                    rl *= inv
-                    for c in range(l * l, (l + 1) * (l + 1)):
-                        acc += v[c] * S[c] * rl * norms[c]
-        out[k] = acc
+                    b = l * l
+                    p = (l - 1) * (l - 1)
+                    pc = S[p + 2 * (l - 1)]
+                    ps = S[p] if l > 1 else 0.0
+                    S[b + 2 * l] = diag[l] * (x * pc - y * ps)
+                    S[b] = diag[l] * (y * pc + x * ps)
+                    for c in range(1, 2 * l):
+                        S[b + c] = up[b + c] * z * S[p + c - 1]
+                    if l > 1:
+                        g = (l - 2) * (l - 2)
+                        for c in range(2, 2 * l - 1):
+                            S[b + c] -= down[b + c] * S[g + c - 2]
+                acc = 0.0
+                if r < r0 or r > r_last:
+                    ratio = r / r0 if r < r0 else r_last / r
+                    v = v_first if r < r0 else v_last
+                    f = 1.0 if r < r0 else ratio
+                    for l in range(l_max + 1):
+                        part = 0.0
+                        for c in range(l * l, (l + 1) * (l + 1)):
+                            part += v[A, c] * S[c]
+                        acc += part * f
+                        f *= ratio
+                else:
+                    i = _segment(knots[A], nk, r)
+                    t = r - knots[A, i]
+                    c0 = coefs[A, 0, i]
+                    c1 = coefs[A, 1, i]
+                    c2 = coefs[A, 2, i]
+                    c3 = coefs[A, 3, i]
+                    for c in range(n_lm):
+                        acc += (((c0[c] * t + c1[c]) * t + c2[c]) * t + c3[c]) * S[c]
+                out[k] += acc
 
 
-@nb.njit(parallel=True, cache=True)
+@nb.njit(parallel=True, cache=True, fastmath=_SUM)
 def hartree_evaluate_grad(points, centers, knots, n_knots, coefs, v_first, v_last, l_max,
-                          norms, out):
+                          diag, up, down, out):
     """Exact gradient of the potential :func:`hartree_evaluate` returns.
 
     Differentiates the same piecewise radial functions (cubic spline, r^l
     inside the first node, r^-(l+1) beyond the last) and carries the solid
-    harmonic recursion forward with its x, y, z derivatives. Each term is
-    ``q_l(r) S_lm(x)`` with ``q_l = v_l r^-l``, so
-    ``grad = q_l'(r) rhat S_lm + q_l grad S_lm``.
+    harmonic recursion forward with its x, y, z derivatives. With the solid
+    harmonic taken at the unit vector ``u``, each term ``v_l(r) S_lm(u)`` has
+    ``grad = (v_l' - l v_l / r) S_lm u + (v_l / r) (grad S_lm)(u)``.
     """
     n_pts = points.shape[0]
     n_at = centers.shape[0]
     n_lm = (l_max + 1) * (l_max + 1)
-    for k in nb.prange(n_pts):
+    for q in nb.prange((n_pts + _BATCH - 1) // _BATCH):
+        first = q * _BATCH
+        last = min(n_pts, first + _BATCH)
         S = np.empty(n_lm)
-        Sx = np.empty(n_lm)
-        Sy = np.empty(n_lm)
-        Sz = np.empty(n_lm)
-        q = np.empty(n_lm)
-        dq = np.empty(n_lm)
-        gx = 0.0
-        gy = 0.0
-        gz = 0.0
+        Sx = np.zeros(n_lm)
+        Sy = np.zeros(n_lm)
+        Sz = np.zeros(n_lm)
+        along = np.empty(n_lm)      # coefficient of S_lm u
+        across = np.empty(n_lm)     # coefficient of grad S_lm
+        S[0] = 1.0
+        for k in range(first, last):
+            out[k, 0] = 0.0
+            out[k, 1] = 0.0
+            out[k, 2] = 0.0
         for A in range(n_at):
-            x = points[k, 0] - centers[A, 0]
-            y = points[k, 1] - centers[A, 1]
-            z = points[k, 2] - centers[A, 2]
-            r2 = x * x + y * y + z * z
-            r = np.sqrt(r2)
             nk = n_knots[A]
             r0 = knots[A, 0]
-            rl_ = knots[A, nk - 1]
-            # -- q_l = v_l r^-l and dq_l/dr ------------------------------------
-            if r < r0:
-                # v_l = v_first (r/r0)^l, so q_l is constant
-                for l in range(l_max + 1):
-                    p = 1.0 / r0 ** l
-                    for c in range(l * l, (l + 1) * (l + 1)):
-                        q[c] = v_first[A, c] * p
-                        dq[c] = 0.0
-            else:
-                inv = 1.0 / r
-                if r > rl_:
-                    for l in range(l_max + 1):
-                        p = (rl_ * inv) ** (l + 1) * inv ** l
+            r_last = knots[A, nk - 1]
+            for k in range(first, last):
+                x = points[k, 0] - centers[A, 0]
+                y = points[k, 1] - centers[A, 1]
+                z = points[k, 2] - centers[A, 2]
+                r = np.sqrt(x * x + y * y + z * z)
+                inv = 1.0 / max(r, 1e-300)
+                x *= inv
+                y *= inv
+                z *= inv
+                for l in range(1, l_max + 1):
+                    b = l * l
+                    p = (l - 1) * (l - 1)
+                    e = p + 2 * (l - 1)
+                    f = diag[l]
+                    if l > 1:
+                        ps = S[p]
+                        psx = Sx[p]
+                        psy = Sy[p]
+                        psz = Sz[p]
+                    else:
+                        ps = 0.0
+                        psx = 0.0
+                        psy = 0.0
+                        psz = 0.0
+                    i = b + 2 * l
+                    S[i] = f * (x * S[e] - y * ps)
+                    Sx[i] = f * (S[e] + x * Sx[e] - y * psx)
+                    Sy[i] = f * (x * Sy[e] - ps - y * psy)
+                    Sz[i] = f * (x * Sz[e] - y * psz)
+                    S[b] = f * (y * S[e] + x * ps)
+                    Sx[b] = f * (y * Sx[e] + ps + x * psx)
+                    Sy[b] = f * (S[e] + y * Sy[e] + x * psy)
+                    Sz[b] = f * (y * Sz[e] + x * psz)
+                    for c in range(1, 2 * l):
+                        w = up[b + c]
+                        S[b + c] = w * z * S[p + c - 1]
+                        Sx[b + c] = w * z * Sx[p + c - 1]
+                        Sy[b + c] = w * z * Sy[p + c - 1]
+                        Sz[b + c] = w * (S[p + c - 1] + z * Sz[p + c - 1])
+                    if l > 1:
+                        g = (l - 2) * (l - 2) - 2
+                        for c in range(2, 2 * l - 1):
+                            w = down[b + c]
+                            S[b + c] -= w * S[g + c]
+                            Sx[b + c] -= w * (2.0 * x * S[g + c] + Sx[g + c])
+                            Sy[b + c] -= w * (2.0 * y * S[g + c] + Sy[g + c])
+                            Sz[b + c] -= w * (2.0 * z * S[g + c] + Sz[g + c])
+                if r < r0:                          # v_l = v_first (r / r0)^l
+                    f = 1.0 / r0
+                    across[0] = 0.0
+                    along[0] = 0.0
+                    for l in range(1, l_max + 1):
                         for c in range(l * l, (l + 1) * (l + 1)):
-                            q[c] = v_last[A, c] * p
-                            dq[c] = -(2 * l + 1) * q[c] * inv
-                else:
-                    lo = 0
-                    hi = nk - 1
-                    while hi - lo > 1:
-                        mid = (lo + hi) // 2
-                        if knots[A, mid] <= r:
-                            lo = mid
-                        else:
-                            hi = mid
-                    seg = lo
-                    t = r - knots[A, lo]
+                            across[c] = v_first[A, c] * f
+                            along[c] = 0.0
+                        f *= r / r0
+                elif r > r_last:                    # v_l = v_last (r_last / r)^(l+1)
+                    f = r_last * inv * inv
                     for l in range(l_max + 1):
-                        p = inv ** l
                         for c in range(l * l, (l + 1) * (l + 1)):
-                            c0 = coefs[A, 0, seg, c]
-                            c1 = coefs[A, 1, seg, c]
-                            c2 = coefs[A, 2, seg, c]
-                            v = ((c0 * t + c1) * t + c2) * t + coefs[A, 3, seg, c]
-                            dv = (3.0 * c0 * t + 2.0 * c1) * t + c2
-                            q[c] = v * p
-                            dq[c] = (dv - l * v * inv) * p
-            # -- solid harmonics and their Cartesian derivatives ---------------
-            S[0] = 1.0
-            Sx[0] = 0.0
-            Sy[0] = 0.0
-            Sz[0] = 0.0
-            for l in range(1, l_max + 1):
-                f = np.sqrt((2.0 * l - 1.0) / (2.0 * l))
-                cc = (l - 1) * (l - 1) + 2 * (l - 1)
-                cs = (l - 1) * (l - 1)
-                pc = S[cc]
-                pcx = Sx[cc]
-                pcy = Sy[cc]
-                pcz = Sz[cc]
-                if l > 1:
-                    ps = S[cs]
-                    psx = Sx[cs]
-                    psy = Sy[cs]
-                    psz = Sz[cs]
+                            across[c] = v_last[A, c] * f
+                            along[c] = -(2 * l + 1) * across[c]
+                        f *= r_last * inv
                 else:
-                    ps = 0.0
-                    psx = 0.0
-                    psy = 0.0
-                    psz = 0.0
-                i = l * l + 2 * l
-                S[i] = f * (x * pc - y * ps)
-                Sx[i] = f * (pc + x * pcx - y * psx)
-                Sy[i] = f * (x * pcy - ps - y * psy)
-                Sz[i] = f * (x * pcz - y * psz)
-                i = l * l
-                S[i] = f * (y * pc + x * ps)
-                Sx[i] = f * (y * pcx + ps + x * psx)
-                Sy[i] = f * (pc + y * pcy + x * psy)
-                Sz[i] = f * (y * pcz + x * psz)
-                for m in range(-(l - 1), l):
-                    a1 = (l - 1) * (l - 1) + m + l - 1
-                    c1_ = 2.0 * l - 1.0
-                    num = c1_ * z * S[a1]
-                    nx = c1_ * z * Sx[a1]
-                    ny = c1_ * z * Sy[a1]
-                    nz = c1_ * (S[a1] + z * Sz[a1])
-                    if l >= 2 and abs(m) <= l - 2:
-                        a2 = (l - 2) * (l - 2) + m + l - 2
-                        c2_ = np.sqrt((l - 1.0) ** 2 - m * m)
-                        num -= c2_ * r2 * S[a2]
-                        nx -= c2_ * (2.0 * x * S[a2] + r2 * Sx[a2])
-                        ny -= c2_ * (2.0 * y * S[a2] + r2 * Sy[a2])
-                        nz -= c2_ * (2.0 * z * S[a2] + r2 * Sz[a2])
-                    den = 1.0 / np.sqrt(l * l - m * m)
-                    i = l * l + m + l
-                    S[i] = num * den
-                    Sx[i] = nx * den
-                    Sy[i] = ny * den
-                    Sz[i] = nz * den
-            # -- accumulate q' rhat S + q grad S -------------------------------
-            radial = 0.0
-            for c in range(n_lm):
-                radial += dq[c] * S[c] * norms[c]
-                gx += q[c] * Sx[c] * norms[c]
-                gy += q[c] * Sy[c] * norms[c]
-                gz += q[c] * Sz[c] * norms[c]
-            if r > 1e-300:
-                radial /= r
-                gx += radial * x
-                gy += radial * y
-                gz += radial * z
-        out[k, 0] = gx
-        out[k, 1] = gy
-        out[k, 2] = gz
+                    i = _segment(knots[A], nk, r)
+                    t = r - knots[A, i]
+                    c0 = coefs[A, 0, i]
+                    c1 = coefs[A, 1, i]
+                    c2 = coefs[A, 2, i]
+                    c3 = coefs[A, 3, i]
+                    for l in range(l_max + 1):
+                        for c in range(l * l, (l + 1) * (l + 1)):
+                            v = (((c0[c] * t + c1[c]) * t + c2[c]) * t + c3[c]) * inv
+                            across[c] = v
+                            along[c] = (3.0 * c0[c] * t + 2.0 * c1[c]) * t + c2[c] - l * v
+                radial = 0.0
+                gx = 0.0
+                gy = 0.0
+                gz = 0.0
+                for c in range(n_lm):
+                    radial += along[c] * S[c]
+                    gx += across[c] * Sx[c]
+                    gy += across[c] * Sy[c]
+                    gz += across[c] * Sz[c]
+                out[k, 0] += gx + radial * x
+                out[k, 1] += gy + radial * y
+                out[k, 2] += gz + radial * z
 
 
 @nb.njit(parallel=True, cache=True)

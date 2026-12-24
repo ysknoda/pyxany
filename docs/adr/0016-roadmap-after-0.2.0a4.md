@@ -73,7 +73,7 @@ when it lands.
 | id | item | size | depends on | status |
 |---|---|---|---|---|
 | N3 | `pyxany cut`: a cluster, its passivation reference and its embedding input from a POSCAR or crystal YAML (ADR 0020) | M | -- | Done 2026-12-24 |
-| A3 | SCF performance to the 200-300 atom target, chosen by profiling (ADR 0021) | L | N3 (test cluster) | Proposed |
+| A3 | SCF performance to the 200-300 atom target, chosen by profiling (ADR 0021) | L | N3 (test cluster) | Done 2026-12-25 |
 | A4 | Cluster-size convergence of the example gaps (Si, GaAs, CdSe at 17/29/47/87 core atoms). A study, not code; its ADR is written when it starts | L | A3 (cost), A1 (scripting), N3 (clusters) | Proposed |
 
 ### T3

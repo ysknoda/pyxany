@@ -64,6 +64,12 @@ class SCFResult:
     P_b: np.ndarray = None
     occ_a: np.ndarray = None
     occ_b: np.ndarray = None
+    #: Density of ``P`` (and per spin) and its Hartree potential on this rank's
+    #: grid slice, for the forces and the dipole moment.
+    rho: np.ndarray = None
+    rho_a: np.ndarray = None
+    rho_b: np.ndarray = None
+    V_H: np.ndarray = None
     history: list = field(default_factory=list)
     #: Slater transition state: orbital indices and energies of the final iteration
     transition_state: dict | None = None
@@ -469,7 +475,8 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
         grid=grid, chi=chi, terms=terms, molecule=molecule, basis=basis,
         unrestricted=unrestricted, n_alpha=n_alpha, n_beta=n_beta,
         eps_a=eps_a, eps_b=eps_b, C_a=C_a, C_b=C_b, P_a=P_a, P_b=P_b,
-        occ_a=occ_a, occ_b=occ_b, history=history,
+        occ_a=occ_a, occ_b=occ_b, rho=rho, rho_a=rho_a, rho_b=rho_b, V_H=V_H,
+        history=history,
         transition_state=None if holes is None else dict(holes.last, mode=holes.mode,
                                                          spin=ts_cfg.spin,
                                                          electrons=holes.electrons),

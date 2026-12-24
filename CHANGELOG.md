@@ -11,6 +11,15 @@
 
 ### Changed
 
+- Faster SCF and forces for large clusters (A3, ADR 0021): basis functions are
+  screened one by one instead of atom by atom, the forces reuse the SCF's
+  blocks, density and potential, and the Hartree sum and the overlap and
+  kinetic integrals have new compiled kernels. SCF and forces of Si47H60 take
+  250 s instead of 861 s, of Si123H100 (223 atoms) 23 min instead of 104 min.
+- `grid.basis_cutoff` defaults to 1e-7 (was 1e-6) and applies to single
+  functions instead of all functions of an atom. An input that sets 1e-6
+  explicitly gets a coarser result than before (Si47H60: -4.7e-6 Ha instead of
+  +9.8e-7 Ha from the converged value).
 - `pyxany passivate --reference` takes the coordination numbers from the
   reference as well, unless `--coordination` is given. Without it, clusters
   whose surface atoms never show their bulk coordination (MgO6, CdSe4) got too

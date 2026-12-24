@@ -50,18 +50,17 @@ Per SCF iteration, roughly:
 
 | term | scaling | knob |
 |---|---|---|
-| chi matrix (cached) | N_grid × n_basis | `grid.n_r`, `grid.n_a`, `memory_budget_mb` |
+| density and potential matrices | N_grid × (basis functions near a point)² | `grid.basis_cutoff`, grid density |
 | Hartree potential | N_atoms × N_grid × (l_max+1)² | `grid.poisson_l_max` |
-| exchange-correlation | N_grid × n_basis² | grid density |
 | diagonalization | n_basis³ | basis set |
 
-The Hartree solve dominates for a typical cluster. It uses a Becke multi-center
+The Hartree solve uses a Becke multi-center
 multipole expansion — each atom's share of the density is expanded in spherical
 harmonics and its radial Poisson equation solved analytically — which is linear
 in the number of atoms rather than the quadratic pair sum a direct evaluation
 would need, and introduces no softening parameter.
 
-Two things that matter at scale:
+Three things that matter at scale:
 
 - **`memory_budget_mb`** decides whether the chi matrix is cached or the grid is
   walked in chunks. Caching is faster; chunking bounds memory at the cost of one
@@ -69,17 +68,24 @@ Two things that matter at scale:
   results (`tests/test_chunking.py` asserts agreement to 1e-9 on energies and
   forces). `--dry-run` reports which will happen and at what size.
 
-  The **force evaluation** walks the grid in chunks within the same
-  `memory_budget_mb` (chi, its gradient and v*chi: five doubles per point and
-  basis function), so a 107-atom cluster whose full chi would take 8 GB and
-  whose gradient 24 GB computes forces in the same budget as its SCF; the split
-  changes the forces by < 1e-12 (`tests/test_forces.py`).
+  The **force evaluation** uses the same blocks of points as the SCF (chunks
+  within `memory_budget_mb` when `basis_cutoff` is 0), so it needs no more
+  memory; the split changes the forces by < 1e-12 (`tests/test_forces.py`).
 
   With numba installed, the Becke cell weights, their gradient and the Hartree
   multipole summation run as compiled, threaded kernels (identical to the numpy
   reference to 1e-12, `tests/test_backends.py`). On a 107-atom Si cluster
   (1.07 M points) they took the grid build from 540 s to 9 s and one Hartree
-  evaluation from 366 s to 21 s; for one GaAs4 evaluation 26 s -> 2.4 s.
+  evaluation from 366 s to 21 s; for one GaAs4 evaluation 26 s -> 2.4 s. The
+  kernels of ADR 0021 bring that Hartree evaluation to 4.3 s.
+
+  SCF and forces at the default settings on an Apple M4 (10 threads, 17
+  iterations each): Si47H60 250 s and 1.4 GB, Si123H100 (223 atoms, 2414 basis
+  functions) 23 min and 3.7 GB.
+- **`basis_cutoff`** (default 1e-7) drops each basis function from the blocks of
+  grid points where it is everywhere below the cutoff. Compact functions
+  disappear within a few Bohr of their atom, so the matrix products of a large
+  cluster involve a fraction of the basis. 0 keeps everything.
 - **`screening_tol`** skips atom pairs whose basis functions cannot overlap.
   For an extended structure this turns the `O(N²)` pair loop over `S` and `T`
   into a linear one; for a compact cluster where every atom is close to every

@@ -18,10 +18,11 @@ it on a real SCF.
 
 **block-sparse** (``grid.basis_cutoff > 0``, ADR 0009) splits the grid into
 spatially compact blocks (median bisection) and keeps, per block, only the
-atoms whose basis functions can exceed the cutoff anywhere in it. Each block's
-products then cost ``n_active^2`` instead of ``n_basis^2``; the dropped values
-are below the cutoff by construction. Blocks are cached when their total size
-fits the budget, otherwise rebuilt on every pass.
+basis functions that can exceed the cutoff anywhere in it (one reach per
+function, ADR 0021 C1). Each block's products then cost ``n_active^2`` instead
+of ``n_basis^2``; the dropped values are below the cutoff by construction.
+Blocks are cached when their total size fits the budget, otherwise rebuilt on
+every pass.
 """
 
 from __future__ import annotations
@@ -84,6 +85,23 @@ class GridTerms:
         positions = self.molecule.positions
         for points, weights in self.grid.chunks(self.chunk_size):
             yield chi_matrix(self.basis, positions, points), weights
+
+    def point_blocks(self, chunk: int):
+        """Yield ``(point indices, active functions, chi block)`` over the grid slice.
+
+        The blocks and the dropped functions are those of :meth:`density`, so a
+        derivative summed over them is the derivative of what the SCF computed.
+        ``chunk`` bounds the points per block of the dense paths.
+        """
+        if self._sparse is not None:
+            yield from self._sparse.blocks()
+            return
+        every = np.arange(self.n_basis)
+        points = self.grid.local_points
+        for start in range(0, len(points), chunk):
+            idx = np.arange(start, min(start + chunk, len(points)))
+            yield idx, every, (self._chi[idx] if self._chi is not None else
+                               chi_matrix(self.basis, self.molecule.positions, points[idx]))
 
     # -- quantities --------------------------------------------------------
     def density(self, P: np.ndarray) -> np.ndarray:
@@ -162,37 +180,36 @@ def terms_from_config(basis, molecule, grid, grid_cfg) -> tuple[GridTerms, int |
                      budget_mb=grid_cfg.memory_budget_mb), chunk
 
 
-def basis_reach(basis, molecule, tol: float) -> np.ndarray:
-    """Per atom, the distance beyond which all its basis functions are < ``tol``.
+def function_reach(basis, molecule, tol: float) -> np.ndarray:
+    """Per basis function, the distance beyond which it is < ``tol``.
 
-    Sampled per species on a lone atom (radial step 0.1 Bohr out to 120 Bohr,
-    a 10 x 20 angular product grid), plus one step of margin.
+    ``|chi_lm| <= |g(r)| r^l sqrt((2l+1) / 4pi)`` for every m and direction
+    (addition theorem), so all functions of a shell get the same reach and the
+    screening does not depend on the orientation of the axes. Radial step
+    0.1 Bohr out to 120 Bohr, plus one step of margin.
     """
-    import copy
-
-    from ..grid.angular import spherical_product
-
-    dirs, _ = spherical_product(10)
     r = np.arange(0.05, 120.0, 0.1)
-    pts = (r[:, None, None] * dirs[None]).reshape(-1, 3)
-    by_species: dict[str, float] = {}
+    reach = np.zeros(len(basis))
+    shells: dict[tuple, float] = {}
+    counter: dict[tuple, int] = {}
+    for mu, f in enumerate(basis):
+        # the k-th function of this (l, m) on an atom of this species is the
+        # same function on every such atom
+        slot = (f.atom_idx, f.l, f.m)
+        k = counter[slot] = counter.get(slot, -1) + 1
+        key = (molecule[f.atom_idx].symbol, f.l, k)
+        if key not in shells:
+            peak = np.abs(f.g(r)) * r**f.l * np.sqrt((2 * f.l + 1) / (4.0 * np.pi))
+            above = np.where(peak >= tol)[0]
+            shells[key] = r[above.max()] + 0.1 if len(above) else 0.0
+        reach[mu] = shells[key]
+    return reach
+
+
+def basis_reach(basis, molecule, tol: float) -> np.ndarray:
+    """Per atom, the distance beyond which all its basis functions are < ``tol``."""
     reach = np.zeros(len(molecule))
-    for ai, atom in enumerate(molecule):
-        if atom.symbol not in by_species:
-            local = []
-            for f in basis:
-                if f.atom_idx == ai:
-                    g = copy.copy(f)
-                    g.atom_idx = 0
-                    local.append(g)
-            if not local:
-                by_species[atom.symbol] = 0.0
-            else:
-                peak = np.abs(chi_matrix(local, np.zeros((1, 3)), pts)).reshape(
-                    len(r), -1).max(axis=1)
-                above = np.where(peak >= tol)[0]
-                by_species[atom.symbol] = (r[above.max()] + 0.1) if len(above) else 0.0
-        reach[ai] = by_species[atom.symbol]
+    np.maximum.at(reach, [f.atom_idx for f in basis], function_reach(basis, molecule, tol))
     return reach
 
 
@@ -222,17 +239,14 @@ class SparseBlocks:
         self.basis = basis
         self.positions = molecule.positions
         self.points = points
-        reach = basis_reach(basis, molecule, tol)
-        by_atom: dict[int, list[int]] = {}
-        for mu, f in enumerate(basis):
-            by_atom.setdefault(f.atom_idx, []).append(mu)
+        reach = function_reach(basis, molecule, tol)
+        atom_of = np.array([f.atom_idx for f in basis], dtype=int)
         self.layout = []                       # (point indices, active functions)
         for idx in spatial_blocks(points, leaf):
             lo, hi = points[idx].min(axis=0), points[idx].max(axis=0)
             # distance from each nucleus to the block's bounding box
             gap = np.maximum(np.maximum(lo - self.positions, self.positions - hi), 0.0)
-            near = np.where(np.linalg.norm(gap, axis=1) < reach)[0]
-            act = np.array([mu for a in near for mu in by_atom.get(int(a), [])], dtype=int)
+            act = np.where(np.linalg.norm(gap, axis=1)[atom_of] < reach)[0]
             if len(act):
                 self.layout.append((idx, act))
         size_mb = sum(len(i) * len(a) for i, a in self.layout) * 8 / 1024**2

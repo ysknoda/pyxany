@@ -55,7 +55,7 @@ grid:
   pruning:                  # fewer angular points on inner shells (ADR 0009)
     enabled:        true
     regions:        auto    # or [[r/R_Bragg bound, n_a], ...]; auto = [[0.25, n_a/3], [0.5, 2n_a/3]]
-  basis_cutoff:     1.0e-6  # drop basis functions below this on a block of points; 0 = dense
+  basis_cutoff:     1.0e-7  # drop each basis function where it is below this; 0 = dense
   pair:                     # two-center grids of the S and T matrices
     n_r:            40
     n_a:            14

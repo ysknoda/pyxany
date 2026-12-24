@@ -40,16 +40,13 @@ def chi_block_kernel():
     return mod.chi_block if mod is not None else None
 
 
-def chi_hess_block_kernel():
-    """Fast STO Hessian evaluator, or None (no numpy counterpart; callers fall back)."""
-    mod = _numba()
-    return mod.chi_hess_block if mod is not None else None
+def pair_kernels(basis):
+    """Module with the pair-parallel S/T kernels, or None (no numba, non-Slater basis)."""
+    if _numba() is None or any(f.kind != "sto" for f in basis):
+        return None
+    from . import numba_pairs
 
-
-def pair_gradient_terms_kernel():
-    """Compiled per-point S/T gradient contraction, or None."""
-    mod = _numba()
-    return mod.pair_gradient_terms if mod is not None else None
+    return numba_pairs
 
 
 def point_charge_field(points, centers, charges, sigma, gradient=False):
@@ -117,7 +114,7 @@ def numerov_inward(g, h, r, kappa, m, out):
     return numpy_impl.numerov_inward(g, h, r, kappa, m, out)
 
 
-__all__ = ["backend_name", "chi_block_kernel", "chi_grad_block_kernel", "chi_hess_block_kernel",
+__all__ = ["backend_name", "chi_block_kernel", "chi_grad_block_kernel", "pair_kernels",
            "poisson_radial", "density_from_chi",
            "numerov_outward", "numerov_inward"]
 
@@ -160,18 +157,19 @@ def hartree_evaluate(points, centers, radii, v_radial, l_max, gradient: bool = F
     coefs = np.zeros((n_at, 4, nmax - 1, n_lm))
     v_first = np.zeros((n_at, n_lm))
     v_last = np.zeros((n_at, n_lm))
+    norms = normalization_factors(l_max)
     for A, (r, v) in enumerate(zip(radii, v_radial, strict=True)):
         cs = CubicSpline(r, v, axis=0, extrapolate=False)
         knots[A, :len(r)] = r
         n_knots[A] = len(r)
-        coefs[A, :, :len(r) - 1] = cs.c
-        v_first[A] = v[0]
-        v_last[A] = v[-1]
+        coefs[A, :, :len(r) - 1] = cs.c * norms
+        v_first[A] = v[0] * norms
+        v_last[A] = v[-1] * norms
     kernel = mod.hartree_evaluate_grad if gradient else mod.hartree_evaluate
     out = np.empty((len(points), 3)) if gradient else np.empty(len(points))
     kernel(np.ascontiguousarray(points, dtype=float),
            np.ascontiguousarray(centers, dtype=float), knots, n_knots, coefs,
-           v_first, v_last, int(l_max), normalization_factors(l_max), out)
+           v_first, v_last, int(l_max), *mod.harmonic_recursion_table(l_max), out)
     return out
 
 

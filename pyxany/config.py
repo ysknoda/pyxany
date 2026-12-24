@@ -115,10 +115,10 @@ class GridConfig:
     one_center: dict = field(default_factory=lambda: {"n_r": 400})
     #: Fewer angular points on the inner shells of the molecular grid (ADR 0009).
     pruning: dict = field(default_factory=lambda: {"enabled": True, "regions": "auto"})
-    #: Basis functions below this magnitude on a block of grid points are
-    #: dropped from that block's matrix products; 0 disables (ADR 0009).
-    #: 1e-6 changes Si47H60 by 1.3e-6 Ha and 2e-7 Ha/Bohr (Q35).
-    basis_cutoff: float = 1e-6
+    #: A basis function below this magnitude on a whole block of grid points is
+    #: dropped from that block's matrix products; 0 disables (ADR 0009, 0021).
+    #: 1e-7 is within 6e-8 Ha of 1e-10 on Si47H60; 1e-6 is 4.7e-6 Ha off.
+    basis_cutoff: float = 1e-7
     chunk_size: Any = "auto"
     memory_budget_mb: float = 4096.0
     #: Scale n_r per element (n_r is then the second-row size); see
