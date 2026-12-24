@@ -4,7 +4,7 @@ Reference
 ---------
 A. D. Becke, *J. Chem. Phys.* **88**, 2547 (1988).
 
-A molecular grid built by stacking atom-centerd spherical grids integrates each
+A molecular grid built by stacking atom-centered spherical grids integrates each
 atomic sub-grid over *all* space, so a naive superposition counts every region
 once per atom -- an ``N_atoms``-fold overcounting.  Becke's construction assigns
 each point a set of weights ``w_A(r)`` with ``sum_A w_A(r) = 1`` everywhere, so
@@ -153,7 +153,7 @@ def own_cell_weight_gradient(
     ``(n_atoms, n_atoms, 3)`` array; memory stays ``O(n_points * n_atoms)``.
 
     The derivative for ``B = A`` with the points moving *with* their atom (the
-    case on an atom-centerd grid) follows from translational invariance,
+    case on an atom-centered grid) follows from translational invariance,
     ``-sum_{B != A} M[A, B]``; that bookkeeping is left to the caller.
     """
     pts = np.asarray(points, dtype=float)

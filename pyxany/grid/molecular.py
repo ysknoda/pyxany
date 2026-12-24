@@ -176,7 +176,7 @@ def build_molecular_grid(
     pruning: list | None = None,
     angular: str = "product",
 ) -> Grid:
-    """Superposition of atom-centerd TA-radial x Gauss-Legendre-angular grids.
+    """Superposition of atom-centered TA-radial x Gauss-Legendre-angular grids.
 
     ``n_r`` is the radial size for second-row atoms. With ``radial_by_element``
     each atom gets ``ceil(n_r * ratio)`` points, the ratio measured per element

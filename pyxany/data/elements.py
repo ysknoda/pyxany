@@ -78,7 +78,11 @@ def occupations(symbol: str) -> dict[str, float]:
 def bragg_slater_radius(symbol: str) -> float:
     """Bragg-Slater radius in Bohr, used to scale the atomic radial grid.
 
-    Source: Slater (1964) J. Chem. Phys. 41, 3199.
+    Source unverified. The values were once attributed to Slater, J. Chem.
+    Phys. 41, 3199 (1964), but a review found that they do not match it, and
+    the paper was not available for checking the table. They only set the length
+    scale of the grids, and ``data/tables/radial_points.json`` was measured with
+    them, so changing them means repeating tools/radial_grid_sizes.py.
     """
     _require(symbol)
     return float(element_table()[symbol]["bragg_slater_bohr"])

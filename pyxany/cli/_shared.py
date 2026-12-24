@@ -9,6 +9,7 @@ import numpy as np
 from ..config import Config, ConfigError
 from ..io.yaml_input import load_config, load_molecule
 from ..parallel import is_root, mpi_print, set_numba_mode
+from ..relativity import heavy_element_warning
 from ..timing import REGISTRY
 from .overrides import parse_overrides
 
@@ -44,6 +45,10 @@ def prepare(args) -> tuple[Config, object]:
                           f"0-based and must name two different atoms of the "
                           f"{len(molecule)} in {cfg.molecule.structure}")
     _apply_passivation_basis(cfg, molecule)
+    if cfg.runtime.verbosity:
+        # here, not in run_scf: an optimization or a scan runs many SCFs
+        for line in heavy_element_warning(molecule):
+            mpi_print(line)
     return cfg, molecule
 
 

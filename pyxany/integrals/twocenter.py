@@ -1,8 +1,8 @@
 """Two-center overlap and kinetic-energy integrals on a Becke-partitioned grid.
 
 For a pair of atoms (A, B) the integrand has a cusp at *both* centers, so a
-single grid centerd on A under-resolves the region around B.  This module
-therefore builds one atom-centerd grid per center and combines them with a
+single grid centered on A under-resolves the region around B.  This module
+therefore builds one atom-centered grid per center and combines them with a
 two-atom Becke partition, exactly as the molecular grid does.
 
 The kinetic energy uses the gradient form
@@ -60,7 +60,7 @@ def overlap_kinetic_2c(basis_a, basis_b, pos_a, pos_b, radius_a, radius_b,
                        n_r: int = 40, n_a: int = 14):
     """Cross-atom (n_a x n_b) blocks of S and T for one atom pair.
 
-    ``basis_a`` / ``basis_b`` are the basis functions centerd on A and B.
+    ``basis_a`` / ``basis_b`` are the basis functions centered on A and B.
     Returns ``(S_block, T_block)``.
     """
     points, weights = pair_grid(pos_a, pos_b, radius_a, radius_b, n_r, n_a)

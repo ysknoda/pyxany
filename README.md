@@ -203,12 +203,14 @@ behavior of the functional rather than a numerical error.
 - **Non-relativistic.** Neither scalar-relativistic nor spin-orbit effects are
   included. Valence properties of compounds with heavy elements (fifth period
   and beyond) and absolute core-level energies (several eV already for Si 1s)
-  carry that error; core-level chemical shifts largely cancel it.
+  carry that error; core-level chemical shifts largely cancel it. The commands
+  warn when an element beyond Kr is present, and the report of a 1s core hole
+  estimates the missing shift.
 - Exchange only (X-alpha); no correlation functional.
 - One initial spin guess, so an open-shell or transition-metal result should
   be checked against alternatives by hand.
 
-The planned work is in [docs/adr/0012-roadmap-after-0.1.md](docs/adr/0012-roadmap-after-0.1.md);
+The planned work is in [docs/adr/0016-roadmap-after-0.2.0a4.md](docs/adr/0016-roadmap-after-0.2.0a4.md);
 input keys are documented in [docs/input_format.md](docs/input_format.md).
 
 ## References

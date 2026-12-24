@@ -233,3 +233,42 @@ def test_half_filled_shell_anomalies_give_the_spectroscopic_multiplicity():
     """
     assert elem.ground_state_multiplicity("Cr") == 7   # [Ar] 3d5 4s1
     assert elem.ground_state_multiplicity("Cu") == 2   # [Ar] 3d10 4s1
+
+
+def _z_ranges(symbols) -> str:
+    """'H, C-F, Zn' for a set of element symbols; '-' when empty."""
+    zs = sorted(elem.atomic_number(s) for s in symbols)
+    runs: list[list[int]] = []
+    for z in zs:
+        if runs and z == runs[-1][1] + 1:
+            runs[-1][1] = z
+        else:
+            runs.append([z, z])
+    return ", ".join(elem.symbol_for_z(a) if a == b
+                     else f"{elem.symbol_for_z(a)}-{elem.symbol_for_z(b)}" for a, b in runs) or "-"
+
+
+def test_documented_basis_coverage_matches_the_tables():
+    """The coverage table of docs/input_format.md, column by column (ADR 0016, N5)."""
+    from pathlib import Path
+
+    from pyxany.basis.sto import STO_KEYS
+    from pyxany.data.loaders import gto_polarization_exponents, gto_table, sto_table
+
+    doc = Path(__file__).resolve().parent.parent / "docs" / "input_format.md"
+    if not doc.exists():
+        pytest.skip("docs/ not available")
+    d, f = _z_ranges(sto_table("pol_d")), _z_ranges(sto_table("pol_f"))
+    expected = {k: (_z_ranges(sto_table(k[:2])), d if "p" in k else "-",
+                    f if k.endswith("pp") else "-") for k in STO_KEYS}
+    expected["sto3g"] = (_z_ranges(gto_table("sto3g")), "-", "-")
+    g = gto_table("631g")
+    expected["631g"] = (_z_ranges(g), "-", "-")
+    expected["631gd"] = (_z_ranges(g), _z_ranges(set(g) & set(gto_polarization_exponents())
+                                                 - {"H"}), "-")
+    section = doc.read_text().split("### Elements covered by each basis set")[1].split("###")[0]
+    rows = [[c.strip() for c in line.strip("|\n").split("|")]
+            for line in section.splitlines() if line.startswith("| `")][1:]   # drop the header
+    documented = {r[0].strip("`"): tuple(r[1:4]) for r in rows}
+    assert documented.pop("nao")[0].startswith("H-Rn")
+    assert documented == expected

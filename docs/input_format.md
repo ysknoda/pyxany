@@ -134,6 +134,33 @@ runtime:
 # properties.bde.
 ```
 
+### Elements covered by each basis set
+
+| `basis.set` | tabulated elements | d polarization | f polarization | elsewhere |
+|---|---|---|---|---|
+| `sz` | H-Rn | - | - | - |
+| `szp` | H-Rn | B-Rn | - | no polarization |
+| `dz` | H-Rn | - | - | - |
+| `dzp` | H-Rn | B-Rn | - | no polarization |
+| `tz` | H-Xe | - | - | derived from `dz` |
+| `tzp` | H-Xe | B-Rn | - | derived from `dz`; no polarization |
+| `tzpp` | H-Xe | B-Rn | B-Ar | derived from `dz`; no polarization |
+| `sto3g` | H-K | - | - | not accepted |
+| `631g` | H, C-F, Na-Mg, Si, S-K, Fe, Zn | - | - | not accepted |
+| `631gd` | H, C-F, Na-Mg, Si, S-K, Fe, Zn | C-F, Na-Mg, Si, S-K, Fe, Zn | - | not accepted |
+| `nao` | H-Rn (solved, not tabulated) | - | - | - |
+
+The Slater-type sets accept every element from H to Rn, and **nothing is
+printed when a table does not reach an element**:
+
+- `tz`, `tzp` and `tzpp` for Cs-Rn are not tabulated triple-zeta sets. Each
+  double-zeta pair gains its geometric mean as a third exponent.
+- An element outside a polarization column gets no such functions: H-Be are
+  never polarized, and `tzpp` equals `tzp` from K on.
+
+`pyxany basis KEY` lists the elements a key accepts, the derived ones included.
+Basis functions go up to f (l = 3).
+
 ### Notes on a few settings
 
 **`grid.partition`** only accepts `becke`. Omitting the cell functions
@@ -230,3 +257,8 @@ an eigenvector is localized (N2: 0.998 on the named atom). Keep
 `poisson_l_max` at its default (`auto`); a low value spoils the energy/orbital
 consistency the method relies on (Janak residual 5.8e-3 Ha at l_max = 2,
 1.4e-5 at 13).
+
+Absolute core-level energies lack the relativistic shift. The report says so for
+every `{atom, shell}` hole and, for 1s, prints the hydrogen-like estimate
+`(Z a)^2/4 x |eps|` of the missing binding (a: fine-structure constant): about
+0.5 eV for O, 5 eV for Si, 130 eV for Ga. It is not added to the energy.

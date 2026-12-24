@@ -65,7 +65,7 @@ def _chi_block(norms, zetas, powers_n, lm_index, d, r, out, cols,
 @nb.njit(cache=True, parallel=True, fastmath=True)
 def _chi_all(centers, norms, zetas, powers_n, lm_index, points, out,
              offsets, counts, coeffs, powers):
-    """``out[k, j]`` = STO ``j`` (centerd at ``centers[j]``) at ``points[k]``.
+    """``out[k, j]`` = STO ``j`` (centered at ``centers[j]``) at ``points[k]``.
 
     One call for functions on any number of atoms: the per-atom calls of
     :func:`_chi_block` cost a thread launch each, which dominates on small

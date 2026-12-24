@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+Clean-up items T0 of the roadmap (ADR 0016). No computed number changes.
+
+### Added
+
+- The code is non-relativistic and now says so at run time (R0): one warning
+  per command when an element beyond Kr (Z > 36) is present, and a note in the
+  report of every core-hole transition state, with the hydrogen-like estimate
+  of the missing shift for a 1s hole.
+- `docs/input_format.md` lists the elements each basis set covers (N5),
+  including what used to be undocumented: `tz*` exponents for Cs-Rn are derived
+  from `dz`, and elements without polarization functions are passed silently.
+- CI: a macOS (arm64) job for the fast suite (N6).
+
+### Fixed
+
+- The Bragg-Slater radii are marked "source unverified"; they do not match the
+  paper they were attributed to. The values are unchanged (B1).
+- Spelling left over from the American-spelling sweep (N1); the README points
+  to the current roadmap.
+
 ## 0.2.0a4 (2026-11-16)
 
 Same package code as the v0.2.0a3 tag, which was not released: its CI failed
@@ -283,7 +305,7 @@ First release published on GitHub (`ysknoda/pyxany`), as an alpha.
   radial quadrature error there, with opposite signs.
 - **Analytic forces were the derivative of the continuum functional, not of
   the computed energy.** They omitted the motion of the Becke weights and of
-  the atom-centerd grid points, and took the S and T Pulay terms from a DV-grid
+  the atom-centered grid points, and took the S and T Pulay terms from a DV-grid
   quadrature instead of the two-center matrices the SCF uses. Both are now
   included (each checked against finite differences to 1e-9 relative). Force
   error vs finite differences: H2 ~1e-3 -> 2.5e-5 Ha/Bohr; CO 2e-2 -> 1.4e-3

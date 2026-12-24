@@ -39,7 +39,7 @@ disagreed with each other.
 
 ### 2. No Becke partitioning
 
-The molecular grid was a plain concatenation of atom-centerd grids. Each of
+The molecular grid was a plain concatenation of atom-centered grids. Each of
 those integrates over all space on its own, so overlapping regions were counted
 once per atom. Measured on `∫|χ_1s|² dV`, whose exact value is 1:
 

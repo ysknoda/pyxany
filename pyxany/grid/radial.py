@@ -1,4 +1,4 @@
-"""Radial quadrature for atom-centerd grids."""
+"""Radial quadrature for atom-centered grids."""
 
 from __future__ import annotations
 

@@ -176,7 +176,7 @@ def format_results(result, config, forces=None, dipole=None) -> str:
         w("")
 
     if getattr(result, "transition_state", None):
-        out.extend(_transition_state_lines(result))
+        out.extend(_transition_state_lines(result, config))
 
     if config.properties.population:
         from ..properties import bonding
@@ -211,7 +211,7 @@ def _embedding_lines(result, config) -> list[str]:
     return out
 
 
-def _transition_state_lines(result) -> list[str]:
+def _transition_state_lines(result, config) -> list[str]:
     """Slater transition state: the orbital energies and the energy they estimate."""
     from ..constants import HARTREE_TO_EV
 
@@ -233,7 +233,36 @@ def _transition_state_lines(result) -> list[str]:
             f"(excitation energy)"
         )
     out.append("  (third-order accurate by Janak's theorem; compare Delta-SCF if in doubt)")
+    out.extend(_core_hole_relativity_lines(result, config))
     out.append("")
+    return out
+
+
+def _core_hole_relativity_lines(result, config) -> list[str]:
+    """What a core-hole energy lacks in a non-relativistic code (roadmap item R0).
+
+    Printed for every hole requested as ``{atom, shell}``, whatever the element;
+    the estimate exists for 1s only.
+    """
+    from ..constants import HARTREE_TO_EV
+    from ..relativity import one_s_correction
+    from ..scf.transition_state import parse_target
+
+    ts = config.transition_state
+    source = parse_target(ts.remove if ts.remove is not None else ts.excite["from"])
+    if source.kind != "shell":
+        return []
+    index, n, l = source.which
+    atom = result.molecule[index]
+    out = [
+        "  [note] non-relativistic: the absolute core-level energy lacks the relativistic",
+        "         shift; chemical shifts between like atoms largely cancel it.",
+    ]
+    if (n, l) == (1, 0):
+        shift = one_s_correction(atom.Z, result.transition_state["eps_source"]) * HARTREE_TO_EV
+        out.append(f"         Hydrogen-like estimate for {atom.symbol} 1s, (Z a)^2/4 x |eps|: "
+                   f"about {shift:.2g} eV more")
+        out.append("         binding (not added to the energy above).")
     return out
 
 

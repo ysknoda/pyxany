@@ -19,7 +19,7 @@ Not in the current scope; recorded so the decision to defer is explicit.
 ## Resolved since this ADR was written
 
 - **Grid-weight derivative term in the analytic forces** -- implemented
-  (Becke weight derivatives plus atom-centerd point motion), together with
+  (Becke weight derivatives plus atom-centered point motion), together with
   S/T Pulay terms taken from the matrices the SCF actually uses. Force error
   vs finite differences: H2 ~1e-3 -> 2.5e-5 Ha/Bohr; CO 2e-2 -> 1.4e-3 at
   l_max = 12, the remainder being multipole truncation (1e-4 at l_max = 16).

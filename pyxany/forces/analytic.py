@@ -1,10 +1,10 @@
 """Analytic nuclear forces: Hellmann-Feynman plus Pulay basis-derivative terms.
 
-With atom-centerd basis functions the total energy depends on a nuclear position
+With atom-centered basis functions the total energy depends on a nuclear position
 in three ways, and all three must be differentiated:
 
 1. **Hellmann-Feynman** -- the ``-Z_A / |r - R_A|`` operator itself moves.
-2. **Pulay** -- the basis functions centerd on A move, changing every matrix
+2. **Pulay** -- the basis functions centered on A move, changing every matrix
    element they enter and the density they build.
 3. **Nuclear repulsion** -- classical.
 
@@ -179,7 +179,7 @@ def compute_forces(result, config, project: bool | None = None) -> np.ndarray:
                     "kmx,mn,kn->kx", D_c, P_s, chi_c, optimize=True
                 )
 
-        # -- grid motion: Becke weights and atom-centerd points move with R --
+        # -- grid motion: Becke weights and atom-centered points move with R --
         with timer("forces.grid"):
             grad += _grid_motion_gradient(
                 result,

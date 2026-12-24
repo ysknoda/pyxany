@@ -10,7 +10,7 @@ reports grid size, the memory one rank needs for the chi matrix, how many atom
 pairs survive screening, and the per-iteration Hartree work. It is much cheaper
 than discovering a node's memory limit an hour into a job.
 
-## Parallelizm
+## Parallelism
 
 The DV grid is decomposed across MPI ranks. Each rank builds its own slice of
 the chi matrix and accumulates its share of every grid integral; the small

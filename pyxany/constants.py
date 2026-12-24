@@ -8,6 +8,7 @@ BOHR_TO_ANG = 0.529177210903
 ANG_TO_BOHR = 1.0 / BOHR_TO_ANG
 AU_TO_DEBYE = 2.541746473
 EV_TO_KCAL_MOL = 23.060548
+FINE_STRUCTURE = 7.2973525693e-3   # not to be confused with the X-alpha parameter
 
 PI = np.pi
 

@@ -12,7 +12,7 @@
   energy `-sum q erf(d/sigma)/d` is finite on every grid point.
 - `pyxany embed crystal.yaml -o charges.xyz` builds the charges from a
   conventional cell (lattice, fractional sites with formal charges): an
-  Evjen block (Phys. Rev. 39, 675 (1932)) 2 cells + 1 wide, centerd on the
+  Evjen block (Phys. Rev. 39, 675 (1932)) 2 cells + 1 wide, centered on the
   origin, with face / edge / corner sites at 1/2, 1/4, 1/8 of their charge;
   lattice sites occupied by cluster atoms are removed and their total formal
   charge printed as the `molecule.charge` the cluster needs. Check: the block
