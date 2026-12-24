@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0a5 (2026-12-24)
 
 Clean-up items T0 of the roadmap (ADR 0016). No computed number changes.
 

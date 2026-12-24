@@ -58,7 +58,7 @@ when it lands.
 | R0 | Run-time relativity warnings, as decided in Q79 (ADR 0012): once per run when an element with Z > 36 is present; for a core-ionization transition state an unconditional note and, for a 1s hole, the hydrogen-like estimate (Z alpha)^2/4 x abs(E) of the missing correction. Tests: the warning appears once for a Cd-containing input and not for H2O; the 1s estimate matches the closed form | S | Done 2026-12-24 (`pyxany/relativity.py`, `tests/test_relativity.py`) |
 | B1 | Bragg-Slater radii (`pyxany/data/elements.py`): the values are kept (the radial-grid table of ADR 0015 was measured with them) and their attribution to Slater, J. Chem. Phys. 41, 3199 (1964) is replaced by "source unverified": the paper is not accessible to the maintainer, so the table cannot be checked (Q91). Same wording wherever the radii are cited in the docs | S | Done 2026-12-24 |
 | N5 | A table of the elements each basis key covers in `docs/input_format.md`, generated from `pyxany basis` output rather than typed | S | Done 2026-12-24. Taken from the data tables, not from `pyxany basis`: that command counts the `tz` exponents derived for Cs-Rn as covered (86 elements, 54 tabulated). A test compares the table with the data. Follow-up the same day: `pyxany basis` lists the derived elements apart, commands print a note where a set falls short, and an uncovered Gaussian element exits 1 |
-| N6 | CI: one more job, `macos-latest` (arm64), Python 3.12, numba, fast suite, on push and pull request | S | Job added 2026-12-24; Done after its first green run |
+| N6 | CI: one more job, `macos-latest` (arm64), Python 3.12, numba, fast suite, on push and pull request | S | Done 2026-12-24 (first green run on 847222f, 405 tests passed on macOS arm64) |
 
 ### T1
 
