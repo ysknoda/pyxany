@@ -147,6 +147,64 @@ def _radial_poisson_multipoles(r: np.ndarray, rho_lm: np.ndarray,
     return (4.0 * np.pi / (2.0 * lf[0, 0] + 1.0)) * (inner + outer)
 
 
+def hartree_multipoles(grid, rho: np.ndarray, l_max: int = DEFAULT_L_MAX) -> list[np.ndarray]:
+    """Steps 1-3: the radial multipole potentials (n_r, n_lm) of every atom.
+
+    ``rho`` is on the full grid. :func:`evaluate_hartree` sums them anywhere.
+    """
+    n_atoms = grid.n_atoms
+    lm = lm_index_pairs(l_max)
+    l_of = np.array([l for l, _ in lm])
+
+    # Projection kernels w_ang * Y_lm, one per angular grid in use. A pruned
+    # shell (n_a' < n_a) resolves only l <= n_a' - 1; its higher multipoles
+    # are left at zero (ADR 0009) -- the inner shells it applies to see an
+    # almost spherical density.
+    kernels: dict[int, np.ndarray] = {}
+
+    def kernel(na: int) -> np.ndarray:
+        if na not in kernels:
+            from ..grid.angular import angular_grid
+
+            d0, w0 = angular_grid(grid.angular, na)
+            n_lm = (min(l_max, na - 1) + 1) ** 2
+            Y = real_spherical_harmonics(min(l_max, na - 1), d0[:, 0], d0[:, 1],
+                                         d0[:, 2], np.ones(len(d0)))
+            kernels[na] = w0[:, None] * Y[:, :n_lm]
+        return kernels[na]
+
+    v_radial = [np.zeros((int(grid.n_r_atom[ai]), len(lm))) for ai in range(n_atoms)]
+    rho_cell = grid.cell_weights * rho
+    for ai in round_robin(range(n_atoms)):
+        rho_lm = np.zeros((int(grid.n_r_atom[ai]), len(lm)))          # (n_r, n_lm)
+        for lo, hi, na, rows in grid.shell_blocks(ai):
+            wY = kernel(na)
+            rho_lm[lo:hi, :wY.shape[1]] = rho_cell[rows].reshape(hi - lo, -1) @ wY
+        r = grid.radii[ai]
+        v_radial[ai] = _radial_poisson_multipoles(r, rho_lm, l_of)
+    # atoms may carry different radial sizes: reduce one flat buffer
+    flat = allreduce_array(np.concatenate([v.ravel() for v in v_radial]))
+    sizes = np.cumsum([0] + [v.size for v in v_radial])
+    return [flat[sizes[i]:sizes[i + 1]].reshape(v.shape) for i, v in enumerate(v_radial)]
+
+
+def evaluate_hartree(points: np.ndarray, positions: np.ndarray, radii, v_radial: list,
+                     l_max: int, gradient: bool = False) -> np.ndarray | None:
+    """Step 4: sum every atom's potential (or its gradient) onto ``points``.
+
+    The gradient needs the compiled kernel and is None without it.
+    """
+    from ..kernels import hartree_evaluate
+
+    if gradient:
+        return hartree_evaluate(points, positions, radii, v_radial, l_max, gradient=True)
+    V = hartree_evaluate(points, positions, radii, v_radial, l_max)
+    if V is None:
+        l_of = np.array([l for l, _ in lm_index_pairs(l_max)])
+        V = _sum_multipoles(points, positions, radii, v_radial, l_of, l_max)
+    return V
+
+
 def hartree_potential(grid, rho: np.ndarray, positions: np.ndarray,
                       l_max: int = DEFAULT_L_MAX,
                       eval_points: np.ndarray | None = None,
@@ -172,53 +230,9 @@ def hartree_potential(grid, rho: np.ndarray, positions: np.ndarray,
     number of evaluation points held by each rank.
     """
     with timer("coulomb.hartree"):
-        n_atoms = grid.n_atoms
-        lm = lm_index_pairs(l_max)
-        l_of = np.array([l for l, _ in lm])
-
-        # Projection kernels w_ang * Y_lm, one per angular grid in use. A pruned
-        # shell (n_a' < n_a) resolves only l <= n_a' - 1; its higher multipoles
-        # are left at zero (ADR 0009) -- the inner shells it applies to see an
-        # almost spherical density.
-        kernels: dict[int, np.ndarray] = {}
-
-        def kernel(na: int) -> np.ndarray:
-            if na not in kernels:
-                from ..grid.angular import angular_grid
-
-                d0, w0 = angular_grid(grid.angular, na)
-                n_lm = (min(l_max, na - 1) + 1) ** 2
-                Y = real_spherical_harmonics(min(l_max, na - 1), d0[:, 0], d0[:, 1],
-                                             d0[:, 2], np.ones(len(d0)))
-                kernels[na] = w0[:, None] * Y[:, :n_lm]
-            return kernels[na]
-
-        # -- steps 1-3: one set of radial multipole potentials per atom -----
-        v_radial = [np.zeros((int(grid.n_r_atom[ai]), len(lm))) for ai in range(n_atoms)]
-        rho_cell = grid.cell_weights * rho
-        for ai in round_robin(range(n_atoms)):
-            rho_lm = np.zeros((int(grid.n_r_atom[ai]), len(lm)))          # (n_r, n_lm)
-            for lo, hi, na, rows in grid.shell_blocks(ai):
-                wY = kernel(na)
-                rho_lm[lo:hi, :wY.shape[1]] = rho_cell[rows].reshape(hi - lo, -1) @ wY
-            r = grid.radii[ai]
-            v_radial[ai] = _radial_poisson_multipoles(r, rho_lm, l_of)
-        # atoms may carry different radial sizes: reduce one flat buffer
-        flat = allreduce_array(np.concatenate([v.ravel() for v in v_radial]))
-        sizes = np.cumsum([0] + [v.size for v in v_radial])
-        v_radial = [flat[sizes[i]:sizes[i + 1]].reshape(v.shape)
-                    for i, v in enumerate(v_radial)]
-
-        # -- step 4: sum every atom's potential onto the evaluation points ---
+        v_radial = hartree_multipoles(grid, rho, l_max)
         pts = grid.points if eval_points is None else np.asarray(eval_points, float)
-        from ..kernels import hartree_evaluate
-
-        if gradient:
-            return hartree_evaluate(pts, positions, grid.radii, v_radial, l_max, gradient=True)
-        V = hartree_evaluate(pts, positions, grid.radii, v_radial, l_max)
-        if V is None:
-            V = _sum_multipoles(pts, positions, grid.radii, v_radial, l_of, l_max)
-        return V
+        return evaluate_hartree(pts, positions, grid.radii, v_radial, l_max, gradient=gradient)
 
 
 def _sum_multipoles(pts, positions, radii, v_radial, l_of, l_max) -> np.ndarray:

@@ -21,7 +21,7 @@ from ..integrals.overlap import build_overlap_kinetic, condition_number
 from ..parallel import allreduce_array, allreduce_scalar, bcast_array, mpi_print
 from ..timing import timer
 from .diis import EDIIS, PulayDIIS, SpinPulayDIIS
-from .grid_terms import GridTerms, choose_strategy
+from .grid_terms import terms_from_config
 from .guess import rescale_to_electron_count, sad_density, spin_split
 from .linalg import canonical_orthogonalizer, solve_generalized
 from .occupations import (
@@ -137,6 +137,15 @@ def _total_energy(P, T, V_nuc_mat, rho, V_H, weights, alpha, E_nn,
     }
 
 
+def is_unrestricted(molecule, config) -> bool:
+    """Whether the input is treated spin-unrestricted."""
+    n = molecule.n_electrons
+    # a half-electron hole in one spin channel makes any system open-shell
+    return bool(config.transition_state.enabled or config.scf.unrestricted
+                or molecule.multiplicity > 1
+                or (abs(n - round(n)) < 1e-8 and int(round(n)) % 2 == 1))
+
+
 def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None = None,
             restart=None, checkpoint_path=None) -> SCFResult:
     """Run the SCF to convergence.
@@ -156,10 +165,7 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
     n_basis = len(basis)
 
     ts_cfg = config.transition_state
-    # a half-electron hole in one spin channel makes any system open-shell
-    unrestricted = ts_cfg.enabled or scf_cfg.unrestricted or molecule.multiplicity > 1 or (
-        abs(n_electrons - round(n_electrons)) < 1e-8 and int(round(n_electrons)) % 2 == 1
-    )
+    unrestricted = is_unrestricted(molecule, config)
     n_alpha, n_beta = (
         spin_electron_counts(n_electrons, molecule.multiplicity)
         if unrestricted else (n_electrons / 2.0, n_electrons / 2.0)
@@ -188,10 +194,7 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
     from .alpha_field import alpha_on_points
 
     alpha = alpha_on_points(grid.local_points, molecule, scf_cfg)   # float if uniform
-    chunk = choose_strategy(grid, n_basis, grid_cfg.chunk_size,
-                            grid_cfg.memory_budget_mb)
-    terms = GridTerms(basis, molecule, grid, chunk_size=chunk,
-                      cutoff=grid_cfg.basis_cutoff, budget_mb=grid_cfg.memory_budget_mb)
+    terms, chunk = terms_from_config(basis, molecule, grid, grid_cfg)
     chi = terms.chi
     weights = grid.local_weights
     if verbose:
@@ -317,7 +320,7 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
 
             # --- Hartree potential (needs the density on the whole grid) ---
             with timer("scf.hartree"):
-                rho_full = _gather_full(grid, rho)
+                rho_full = gather_full(grid, rho)
                 V_H = hartree_potential(grid, rho_full, molecule.positions,
                                         l_max=l_max, eval_points=grid.local_points)
 
@@ -412,7 +415,8 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
                 ckpt_mod.write(checkpoint_path, P=P, P_a=P_a, P_b=P_b, C=C, eps=eps,
                                occ=occ, iteration=it, system=system_fp,
                                geometry=geometry_fp, energy=energies["E_total"],
-                               converged=False)
+                               converged=False, C_b=C_b, eps_b=eps_b, occ_b=occ_b,
+                               positions=molecule.positions)
 
     # ---- final quantities from the converged density ----------------------
     if unrestricted:
@@ -422,7 +426,7 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
     else:
         rho_a = rho_b = None
         rho = terms.density(P)
-    rho_full = _gather_full(grid, rho)
+    rho_full = gather_full(grid, rho)
     V_H = hartree_potential(grid, rho_full, molecule.positions, l_max=l_max,
                             eval_points=grid.local_points)
     energies = _total_energy(P, T, V_nuc, rho, V_H, weights, alpha, E_nn, rho_a, rho_b)
@@ -449,7 +453,8 @@ def run_scf(molecule, basis, config, verbose: int = 1, *, initial: dict | None =
     if checkpoint_path is not None:
         ckpt_mod.write(checkpoint_path, P=P, P_a=P_a, P_b=P_b, C=C, eps=eps, occ=occ,
                        iteration=start_it + len(history), system=system_fp,
-                       geometry=geometry_fp, energy=energies["E_total"], converged=converged)
+                       geometry=geometry_fp, energy=energies["E_total"], converged=converged,
+                       C_b=C_b, eps_b=eps_b, occ_b=occ_b, positions=molecule.positions)
     energies["trace_PS"] = float(np.einsum("mn,nm->", P, S))
 
     if verbose:
@@ -480,7 +485,7 @@ def _radial_summary(grid) -> str:
     return f"{lo}" if lo == hi else f"{lo}-{hi}"
 
 
-def _gather_full(grid, rho_local: np.ndarray) -> np.ndarray:
+def gather_full(grid, rho_local: np.ndarray) -> np.ndarray:
     """Assemble the full-grid density from the rank-local slices."""
     from ..parallel import PARALLEL
 

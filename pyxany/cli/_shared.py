@@ -114,6 +114,12 @@ def resource_estimate(cfg, molecule, basis) -> str:
                 f"one extra chi evaluation per SCF iteration"
             )
     lines.append("     (forces walk the grid in their own chunks within the same budget)")
+    from ..io.cube import Box
+    from ..properties.volumetric import requested
+
+    if requested(cfg.output.cube):
+        box = Box.around(molecule, cfg.output.cube["spacing"], cfg.output.cube["margin"])
+        lines.append(f"  -> cube files: {box.summary()}")
     lines.append("")
     lines.extend(summary_lines(grid_summary(cfg, grid, molecule, _Stats(sparse))))
     from ..parallel import SIZE

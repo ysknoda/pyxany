@@ -28,6 +28,8 @@ electron-counting rule.
   energies (`transition_state:`).
 - Mulliken, Loewdin and Mayer analyses, bond overlap populations with
   COOP-type and partial-DOS figures, dipole moments.
+- Gaussian cube files of orbitals, densities and the electrostatic potential,
+  from a run or later from its checkpoint (`pyxany cube`).
 - A Python API (`pyxany.run`, `pyxany.optimize`, `pyxany.scan`).
 - Optional numba kernels and MPI domain decomposition for clusters of a few
   hundred atoms.
@@ -83,6 +85,7 @@ forces:
 | `pyxany opt in.yaml` | geometry optimization (L-BFGS-B on analytic forces) |
 | `pyxany forces in.yaml --compare` | analytic forces, checked against finite differences |
 | `pyxany scan in.yaml --coord bond:0,1 --range 1.0 1.6 --steps 13` | energy scan → CSV |
+| `pyxany cube in.yaml --orbital homo,lumo --esp` | cube files from the checkpoint of a finished run |
 | `pyxany passivate cluster.xyz` | add hydrogen / pseudo-hydrogen terminators |
 | `pyxany embed crystal.yaml -o charges.xyz` | point charges of the surrounding crystal (Evjen block) |
 | `pyxany gridcheck in.yaml` | integration-grid quality diagnostic |

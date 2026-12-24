@@ -1,6 +1,6 @@
 # 0019. Cube output and electrostatic potential
 
-- Status: Proposed
+- Status: Accepted; implemented 2026-12-24
 - Date: 2026-11-17
 - Decisions: Q96, Q104
 - Roadmap item: A2 (ADR 0016)
@@ -110,6 +110,35 @@ computed number; core regions need a smaller spacing.
 4. Under MPI the cube points are distributed like the DV grid and gathered
    to rank 0, which writes.
 5. `docs/input_format.md`: the block, the output files, the removed key.
+
+## As implemented
+
+Corrections and details settled while writing the code
+(`pyxany/properties/volumetric.py`, `pyxany/io/cube.py`):
+
+- **The checkpoint lacked two things the context above assumed.** For an open
+  shell it held the alpha orbitals only, and it had a digest of the geometry
+  but no positions. Both were added (`C_b`, `eps_b`, `occ_b`, `positions`); the
+  format version is unchanged because older files remain readable. Positions
+  are compared to 1e-4 Bohr, so the 8-decimal `_final.xyz` of an optimization
+  is accepted.
+- **Spin** is the suffix `_a` or `_b` (`homo_b`, `12_a`), as in the file names.
+  Without it both spins are written, each with its own homo and lumo.
+- **Impossible requests** (a spin density of a closed shell, an orbital beyond
+  the basis) are refused before the SCF.
+- `pyxany cube --restart` defaults to `<outdir>/<prefix>_scf.npz`; its options
+  replace the `output.cube` block.
+- `integrals/coulomb.py` could already evaluate off the DV grid; it was split
+  into projection and evaluation, so that blocks of points share one projection.
+- `RunResult.write` must now be called by every MPI rank when cubes are asked
+  for (they are evaluated by all ranks and written by rank 0).
+- `pyxany opt` writes no cubes, like the figures; use `pyxany cube` on its
+  checkpoint.
+
+Measured: H2 in sz integrates to 2.0006 electrons at 0.3 Bohr and 1.99995 at
+0.15. The potential of a nucleus with a Gaussian charge is exact to 6e-6
+Hartree/e with 100 radial points and converges to 7e-8 with 160. Five
+quantities for Si5H12 (75^3 points) take 9 s from the checkpoint.
 
 ## Consequences
 

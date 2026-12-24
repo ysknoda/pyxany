@@ -38,6 +38,7 @@ from .config import Config, ConfigError
 from .constants import ANG_TO_BOHR, EV_TO_KCAL_MOL, HARTREE_TO_EV
 from .forces import compute_forces, compute_forces_fd, optimize_geometry
 from .forces.optimize import OptimizationResult, write_trajectory
+from .io.cube import write_cube
 from .io.report import format_results
 from .io.results import (
     json_safe,
@@ -50,7 +51,7 @@ from .io.results import (
 from .io.xyz import write_xyz
 from .io.yaml_input import load_config, load_molecule
 from .parallel import is_root, mpi_print, numba_mode, set_numba_mode
-from .properties import dipole_moment
+from .properties import dipole_moment, volumetric
 from .relativity import heavy_element_warning
 from .scf import run_scf
 from .scf.driver import SCFResult
@@ -126,7 +127,15 @@ class RunResult:
 
         ``outdir`` defaults to ``output.dir`` and is created. The ``output``
         section selects the files. Without matplotlib the figures are left out.
+        Under MPI every rank must call it: the cube files are evaluated by all.
         """
+        fields, problems = [], []
+        if volumetric.requested(self.config.output.cube):
+            box, fields, problems = volumetric.evaluate(
+                volumetric.State.from_scf(self.scf, self.config), self.config.output.cube)
+        if self.config.runtime.verbosity:
+            for line in problems:
+                mpi_print(f"  [warning] {line}")
         if not is_root():
             return []
         out = _Output(self.config, outdir)
@@ -140,6 +149,8 @@ class RunResult:
             write_npz(out.path("_matrices.npz"), self.scf)
         if cfg.figure:
             self._figures(out)
+        for f in fields:
+            write_cube(out.path(f"{f.suffix}.cube"), self.molecule, box, f.values, f.title)
         if self.timing is not None:       # the CLI writes it once its own clock stops
             write_json(out.path("_timing.json"), self.timing)
         return out.written
@@ -401,8 +412,10 @@ def make_basis(cfg: Config, molecule):
 def single_point(cfg: Config, molecule, *, restart=None, checkpoint=None) -> RunResult:
     """The calculation of :func:`run`."""
     verbosity = cfg.runtime.verbosity
-    scf = run_scf(molecule, make_basis(cfg, molecule), cfg, verbose=verbosity,
-                  restart=restart, checkpoint_path=checkpoint)
+    basis = make_basis(cfg, molecule)
+    volumetric.check_request(cfg.output.cube, molecule, cfg, len(basis))
+    scf = run_scf(molecule, basis, cfg, verbose=verbosity, restart=restart,
+                  checkpoint_path=checkpoint)
     forces = residual = dipole = None
     if cfg.forces.enabled:
         if cfg.forces.method == "finite_difference":

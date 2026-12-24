@@ -13,12 +13,20 @@
   ADR 0018). Every evaluation is recorded in `<prefix>_opt.jsonl`; the restart
   begins at the lowest-energy recorded geometry and appends to the ledger and
   the trajectory. In Python: `optimize(resumable=True)`, `optimize(restart=True)`.
+- Cube files of orbitals, density, spin density, difference density against
+  the free atoms, and the electrostatic potential (A2, ADR 0019): with
+  `output.cube` in `pyxany run`, or `pyxany cube` from the checkpoint of a
+  finished run, without an SCF.
+- The SCF checkpoint also holds the beta orbitals and the positions. Older
+  checkpoints still work, except for cubes of beta orbitals.
 
 ### Changed
 
 - `pyxany opt --restart FILE` also continues the recorded optimization when its
   ledger is in the output directory. It used to restart from the input
   structure and overwrite the trajectory.
+- `properties.esp`, which was never implemented, is now an error that points to
+  `output.cube.esp`. An input that still contains the key must drop it.
 
 ### Fixed
 

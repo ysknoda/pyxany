@@ -66,7 +66,7 @@ when it lands.
 |---|---|---|---|---|
 | A1 | Python API `pyxany.run`, `pyxany.optimize`, `pyxany.scan`; the CLI becomes a thin layer (ADR 0017) | M | T0 | Done 2026-12-24 |
 | N4 | Resumable geometry optimization: per-step ledger and `opt --restart` (ADR 0018) | S-M | A1 | Done 2026-12-24 |
-| A2 | Gaussian cube output of orbitals, densities and the electrostatic potential, in-run and from a checkpoint (ADR 0019) | M | A1 | Proposed |
+| A2 | Gaussian cube output of orbitals, densities and the electrostatic potential, in-run and from a checkpoint (ADR 0019) | M | A1 | Done 2026-12-24 |
 
 ### T2
 

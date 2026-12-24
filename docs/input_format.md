@@ -109,7 +109,6 @@ properties:
   population: true
   dipole:     true
   dos: {sigma: 0.3, n_points: 600}
-  esp: {enabled: false, n_pts: 20, margin: 3.0}   # not implemented yet (ADR 0012 A2)
   overlap_population:              # bond overlap population (ADR 0005)
     pairs: []                      # [[0, 1], ...] 0-based; empty: Mayer B.O. >= min_bond_order
     min_bond_order: 0.2
@@ -124,6 +123,14 @@ output:
   json:   true
   npz:    false
   timing: true
+  cube:                   # volumetric files of 'pyxany run'; see "Cube files"
+    orbitals: []          # e.g. [homo, lumo+1, 12]; add _a or _b for one spin
+    density: false
+    spin_density: false
+    difference_density: false
+    esp: false
+    spacing: 0.3          # Bohr
+    margin: 3.0           # Angstrom, around the nuclei
 
 runtime:
   numba:     auto         # auto | on | off; --numba / --no-numba win
@@ -131,7 +138,7 @@ runtime:
 
 # Removed keys (ADR 0013; they were accepted but did nothing, and are now
 # errors that say so): runtime.mpi, passivation.scheme, passivation.basis,
-# properties.bde.
+# properties.bde. properties.esp became output.cube.esp (ADR 0019).
 ```
 
 ### Elements covered by each basis set
@@ -214,7 +221,40 @@ pyxany run water.yaml --set scf.alpha=0.75 --set grid.n_r=40 --basis dzp -o /scr
 | `<prefix>_timing.json` | per-section wall times |
 | `<prefix>_scan.csv` | `pyxany scan` output |
 | `<prefix>_matrices.npz` | P, C, S, T, eigenvalues (`output.npz: true`) |
-| `<prefix>_scf.npz` | SCF checkpoint for `--restart` (`run`, `opt`, `forces`, `scan`) |
+| `<prefix>_scf.npz` | SCF checkpoint for `--restart` (`run`, `opt`, `forces`, `scan`) and `pyxany cube` |
+| `<prefix>_*.cube` | orbitals, densities, potential (see below) |
+
+## Cube files
+
+`pyxany run` writes the quantities switched on in `output.cube`. `pyxany cube`
+writes them later from the checkpoint, without an SCF, so choosing another
+orbital of a large cluster costs seconds:
+
+```bash
+pyxany cube cluster.yaml --orbital homo,lumo --esp      # reads <prefix>_scf.npz
+pyxany cube cluster.yaml --density --set output.cube.spacing=0.2 --dry-run
+```
+
+Given options replace the `output.cube` block; without any, the block is used.
+
+| file | quantity | unit |
+|---|---|---|
+| `<prefix>_mo_<n>.cube`, `_mo_<n>_a.cube`, `_mo_<n>_b.cube` | orbital `n`, counted from 1 by energy; `_a`/`_b` for the spins of an open shell | Bohr^-3/2 |
+| `<prefix>_density.cube` | electron density | e/Bohr^3 |
+| `<prefix>_spin.cube` | alpha minus beta density (open shells only) | e/Bohr^3 |
+| `<prefix>_diffdens.cube` | density minus the superposed free atoms the SCF starts from | e/Bohr^3 |
+| `<prefix>_esp.cube` | electrostatic potential of nuclei, electrons and embedding charges; positive where a positive charge is repelled | Hartree/e |
+
+- An orbital without `_a`/`_b` is written for both spins of an open shell; each
+  spin has its own `homo` and `lumo`.
+- The box is the nuclei plus `margin`. The default spacing is meant for looking
+  at valence orbitals; the core region needs a finer one. File size is about
+  13 bytes per point; `--dry-run` prints it.
+- A terminator is written as hydrogen (element 1) with its fractional charge in
+  the nuclear-charge column.
+- The checkpoint must belong to the input: same system, and positions within
+  1e-4 Bohr. After `pyxany opt`, add `--set
+  molecule.structure=<path of _final.xyz>`.
 
 ## Bonding figures
 

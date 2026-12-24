@@ -6,6 +6,7 @@ run         single-point SCF (energy, forces, properties)
 opt         geometry optimization
 forces      forces only, optionally comparing analytic against finite difference
 scan        scan a bond length or angle
+cube        orbitals, densities and potential of a finished run as cube files
 passivate   add pseudo-hydrogen (or real hydrogen) terminators to a cluster
 embed       point charges of the surrounding crystal (Evjen block)
 gridcheck   grid-quality diagnostic
@@ -100,6 +101,18 @@ def build_parser() -> argparse.ArgumentParser:
                         metavar=("LO", "HI"), help="Angstrom for bond, degrees for angle")
     p_scan.add_argument("--steps", type=int, default=11)
 
+    p_cube = common(sub.add_parser("cube", help="write cube files from a finished run's "
+                                                "checkpoint (no SCF)"))
+    p_cube.add_argument("--restart", metavar="FILE", default=None,
+                        help="SCF checkpoint (default: <outdir>/<prefix>_scf.npz)")
+    p_cube.add_argument("--orbital", metavar="LIST", action="append",
+                        help="e.g. homo,lumo+1,12; append _a or _b for one spin")
+    p_cube.add_argument("--density", action="store_true", help="total electron density")
+    p_cube.add_argument("--spin-density", action="store_true", help="alpha minus beta density")
+    p_cube.add_argument("--difference-density", action="store_true",
+                        help="density minus the superposed free atoms")
+    p_cube.add_argument("--esp", action="store_true", help="electrostatic potential")
+
     p_gc = common(sub.add_parser("gridcheck", help="grid quality diagnostic"))
     p_gc.add_argument("--levels", default="20x10,30x12,40x14,50x16",
                       help="comma-separated n_r x n_a levels to test")
@@ -163,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from ..config import ConfigError
     from . import basis as basis_cmd
+    from . import cube as cube_cmd
     from . import embed as embed_cmd
     from . import forces as forces_cmd
     from . import gridcheck as gridcheck_cmd
@@ -176,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
 
     handlers = {
         "run": run_cmd.execute, "opt": opt_cmd.execute, "forces": forces_cmd.execute,
-        "scan": scan_cmd.execute, "gridcheck": gridcheck_cmd.execute,
+        "scan": scan_cmd.execute, "cube": cube_cmd.execute, "gridcheck": gridcheck_cmd.execute,
         "validate": validate_cmd.execute, "passivate": passivate_cmd.execute,
         "embed": embed_cmd.execute, "init": init_cmd.execute, "basis": basis_cmd.execute,
         "info": info_cmd.execute,
@@ -266,7 +280,7 @@ class _Tee:
 
 
 def _completion_script(shell: str) -> str:
-    cmds = "run opt forces scan passivate embed gridcheck validate init basis info"
+    cmds = "run opt forces scan cube passivate embed gridcheck validate init basis info"
     if shell == "bash":
         return (
             "_pyxany_completion() {\n"

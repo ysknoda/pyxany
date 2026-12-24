@@ -426,8 +426,6 @@ class PropertiesConfig:
     population: bool = True
     dipole: bool = True
     dos: dict = field(default_factory=lambda: {"sigma": 0.3, "n_points": 600})
-    #: electrostatic potential; implemented with the cube output (ADR 0012 A2)
-    esp: dict = field(default_factory=lambda: {"enabled": False, "n_pts": 20, "margin": 3.0})
     #: Bond overlap population (ADR 0005): pairs to analyze (default: Mayer bond
     #: order >= min_bond_order) and whether to draw the atom-pair heatmap.
     overlap_population: dict = field(default_factory=lambda: {
@@ -440,7 +438,6 @@ class PropertiesConfig:
     #: allowed keys of each sub-dict, so a typo is an error here too
     _SUBKEYS = {
         "dos": {"sigma", "n_points"},
-        "esp": {"enabled", "n_pts", "margin"},
         "overlap_population": {"pairs", "min_bond_order", "heatmap", "sigma"},
     }
 
@@ -459,9 +456,6 @@ class PropertiesConfig:
                     f"{ctx}: properties.{name} has unknown key(s) "
                     f"{sorted(unknown)}. Valid keys: {sorted(allowed)}"
                 )
-        if self.esp.get("enabled"):
-            raise ConfigError(f"{ctx}: properties.esp is not implemented yet; it comes with "
-                              f"the cube output (ADR 0012, A2). Set enabled: false.")
         if not (0.0 < self.terminator_weight_max <= 1.0):
             raise ConfigError(f"{ctx}: properties.terminator_weight_max must be in (0, 1]")
         n_pts = self.dos.get("n_points", 600)
@@ -493,9 +487,42 @@ class OutputConfig:
     json: bool = True
     npz: bool = False
     timing: bool = True
+    #: volumetric output on a box of points (ADR 0019)
+    cube: dict = field(default_factory=dict)
+
+    #: orbitals: homo, homo-1, lumo+2, a 1-based number; _a or _b picks a spin.
+    #: spacing in Bohr (it is a property of the file), margin in Angstrom.
+    _CUBE = {"orbitals": [], "density": False, "spin_density": False,
+             "difference_density": False, "esp": False, "spacing": 0.3, "margin": 3.0}
+
+    def __post_init__(self) -> None:
+        if isinstance(self.cube, dict):
+            # filled in here, so that a partial block keeps the other defaults
+            self.cube = {**self._CUBE, "orbitals": [], **self.cube}
 
     def validate(self, ctx: str) -> None:
-        return
+        cube = self.cube
+        if not isinstance(cube, dict):
+            raise ConfigError(f"{ctx}: output.cube must be a mapping")
+        unknown = set(cube) - set(self._CUBE)
+        if unknown:
+            raise ConfigError(f"{ctx}: output.cube has unknown key(s) {sorted(unknown)}. "
+                              f"Valid keys: {sorted(self._CUBE)}")
+        for key in ("density", "spin_density", "difference_density", "esp"):
+            if not isinstance(cube[key], bool):
+                raise ConfigError(f"{ctx}: output.cube.{key} must be true or false")
+        for key, least in (("spacing", "> 0"), ("margin", ">= 0")):
+            v = cube[key]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 \
+                    or (v == 0 and key == "spacing"):
+                raise ConfigError(f"{ctx}: output.cube.{key} must be a number {least}; got {v!r}")
+        if not isinstance(cube["orbitals"], list):
+            raise ConfigError(f"{ctx}: output.cube.orbitals must be a list, e.g. [homo, lumo]")
+        if cube["orbitals"]:
+            from .properties.volumetric import parse_orbital
+
+            for spec in cube["orbitals"]:
+                parse_orbital(spec)
 
 
 @dataclass
@@ -637,6 +664,8 @@ _REMOVED = {
                               "charge; the key did nothing. Delete it.",
     ("properties", "bde"): "no bond-dissociation code exists; compute it from separate "
                            "runs or with 'pyxany scan'. Delete the key.",
+    ("properties", "esp"): "the electrostatic potential is written as a cube file: set "
+                           "output: {cube: {esp: true}} (ADR 0019).",
 }
 
 #: sections renamed to American spelling

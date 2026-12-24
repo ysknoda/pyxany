@@ -155,6 +155,13 @@ def choose_strategy(grid, n_basis: int, setting, budget_mb: float):
     return None if size <= 0 or size >= grid.n_local else size
 
 
+def terms_from_config(basis, molecule, grid, grid_cfg) -> tuple[GridTerms, int | None]:
+    """The evaluator the ``grid`` section asks for, and its chunk size."""
+    chunk = choose_strategy(grid, len(basis), grid_cfg.chunk_size, grid_cfg.memory_budget_mb)
+    return GridTerms(basis, molecule, grid, chunk_size=chunk, cutoff=grid_cfg.basis_cutoff,
+                     budget_mb=grid_cfg.memory_budget_mb), chunk
+
+
 def basis_reach(basis, molecule, tol: float) -> np.ndarray:
     """Per atom, the distance beyond which all its basis functions are < ``tol``.
 

@@ -160,18 +160,12 @@ def test_set_sub_key_on_a_scalar_is_an_error_or_a_promotion():
 @pytest.mark.parametrize("section,key,value", [
     ("runtime", "mpi", "auto"), ("passivation", "scheme", "pseudo_hydrogen"),
     ("passivation", "basis", "derived"), ("properties", "bde", {"enabled": False}),
+    ("properties", "esp", {"enabled": False}),              # now output.cube.esp (ADR 0019)
 ])
 def test_removed_keys_are_errors_that_say_why(section, key, value):
     """Validated but never read (ADR 0013): now rejected with an explanation."""
     with pytest.raises(ConfigError, match="has been removed"):
         Config.from_dict({"molecule": {"structure": "x.xyz"}, section: {key: value}})
-
-
-def test_esp_is_refused_until_implemented():
-    base = {"molecule": {"structure": "x.xyz"}}
-    Config.from_dict({**base, "properties": {"esp": {"enabled": False}}})
-    with pytest.raises(ConfigError, match="not implemented"):
-        Config.from_dict({**base, "properties": {"esp": {"enabled": True}}})
 
 
 @pytest.mark.parametrize("installed", [True, False])

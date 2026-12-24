@@ -109,6 +109,19 @@ class Checkpoint:
     geometry: str
     energy: float
     converged: bool
+    #: orbitals of the restricted run or of the alpha channel
+    C: np.ndarray | None = None
+    eps: np.ndarray | None = None
+    occ: np.ndarray | None = None
+    #: added after 0.2.0a5; None in older files
+    C_b: np.ndarray | None = None
+    eps_b: np.ndarray | None = None
+    occ_b: np.ndarray | None = None
+    positions: np.ndarray | None = None
+
+
+#: optional arrays of the file, by their name there and in Checkpoint
+_OPTIONAL = ("P_a", "P_b", "C", "eps", "occ", "C_b", "eps_b", "occ_b", "positions")
 
 
 def write(
@@ -125,6 +138,10 @@ def write(
     geometry: str,
     energy: float,
     converged: bool,
+    C_b=None,
+    eps_b=None,
+    occ_b=None,
+    positions=None,
 ) -> None:
     """Atomically write a checkpoint (rank 0 only)."""
     if not is_root():
@@ -141,7 +158,8 @@ def write(
         "system": np.array(system),
         "geometry": np.array(geometry),
     }
-    for name, value in (("P_a", P_a), ("P_b", P_b), ("C", C), ("eps", eps), ("occ", occ)):
+    optional = (P_a, P_b, C, eps, occ, C_b, eps_b, occ_b, positions)
+    for name, value in zip(_OPTIONAL, optional, strict=True):
         if value is not None:
             arrays[name] = value
     with open(tmp, "wb") as fh:
@@ -158,14 +176,34 @@ def read(path) -> Checkpoint:
             raise ConfigError(f"{path}: checkpoint format {version}, expected {FORMAT_VERSION}")
         return Checkpoint(
             P=d["P"],
-            P_a=d["P_a"] if "P_a" in d else None,
-            P_b=d["P_b"] if "P_b" in d else None,
             iteration=int(d["iteration"]),
             system=str(d["system"]),
             geometry=str(d["geometry"]),
             energy=float(d["energy"]),
             converged=bool(d["converged"]),
+            **{name: d[name] if name in d else None for name in _OPTIONAL},
         )
+
+
+def require_same_system(ckpt: Checkpoint, system: str, n_basis: int, path) -> None:
+    """Refuse a checkpoint whose density matrix means something else here."""
+    if ckpt.P.shape != (n_basis, n_basis):
+        raise ConfigError(
+            f"{path}: density is {ckpt.P.shape[0]} x {ckpt.P.shape[1]} but this "
+            f"basis has {n_basis} functions; it is a different system"
+        )
+    if ckpt.system != system:
+        raise ConfigError(
+            f"{path}: written for a different system (atoms, charge, "
+            f"multiplicity, basis or alpha differ); refusing to restart from it"
+        )
+
+
+def same_geometry(ckpt: Checkpoint, molecule, tol: float = 1e-4) -> bool:
+    """Same positions within ``tol`` Bohr, which a written .xyz (8 decimals) meets."""
+    if ckpt.positions is None:
+        return ckpt.geometry == geometry_fingerprint(molecule)
+    return bool(np.abs(ckpt.positions - molecule.positions).max() < tol)
 
 
 def initial_density(
@@ -177,16 +215,7 @@ def initial_density(
     system, different geometry: initial guess only, count restarts at 0.
     Different system: error, since the density would mean something else.
     """
-    if ckpt.P.shape != (n_basis, n_basis):
-        raise ConfigError(
-            f"{path}: density is {ckpt.P.shape[0]} x {ckpt.P.shape[1]} but this "
-            f"basis has {n_basis} functions; it is a different system"
-        )
-    if ckpt.system != system:
-        raise ConfigError(
-            f"{path}: written for a different system (atoms, charge, "
-            f"multiplicity, basis or alpha differ); refusing to restart from it"
-        )
+    require_same_system(ckpt, system, n_basis, path)
     guess = {"P": ckpt.P, "P_a": ckpt.P_a, "P_b": ckpt.P_b}
     if ckpt.geometry != geometry:
         if verbose:
