@@ -246,6 +246,47 @@ def test_basis_key_is_honored(capsys):
     assert main(["basis", "dz", "--element", "Se"]) == EXIT_OK
 
 
+def _set_structure(project, *atoms):
+    rows = "".join(f"{s} 0.0 0.0 {2.0 * i}\n" for i, s in enumerate(atoms))
+    (project / "co.xyz").write_text(f"{len(atoms)}\nm\n{rows}")
+
+
+def test_element_missing_from_a_gaussian_set_is_an_input_error(project, capsys):
+    """It ended as a KeyError with the runtime exit code 3."""
+    _set_structure(project, "Ti", "O")
+    assert main(["validate", str(project / "co.yaml"), "--basis", "631g"]) == EXIT_INPUT
+    err = capsys.readouterr().err
+    assert "[input error]" in err and "'Ti'" in err
+    assert "H, C, N, O, F, Na" in err          # covered elements in order of Z
+
+
+def test_derived_exponents_and_missing_polarization_are_reported(project, capsys):
+    """tz beyond Xe and unpolarized elements used to pass without a word."""
+    def notes(basis, *atoms, flags=()):
+        _set_structure(project, *atoms)
+        assert main(["validate", str(project / "co.yaml"), "--basis", basis, *flags]) == EXIT_OK
+        return [x for x in capsys.readouterr().out.splitlines() if "[note] basis" in x]
+
+    derived = notes("tz", "Pb", "O")
+    assert len(derived) == 1 and derived[0].endswith("for Pb")
+    assert notes("dz", "Pb", "O") == []         # tabulated
+    assert notes("tz", "Cd", "O") == []
+    unpolarized = notes("dzp", "O", "H", "Be", "H")
+    assert len(unpolarized) == 1 and unpolarized[0].endswith("for H, Be")
+    f_missing = notes("tzpp", "Zn", "O")
+    assert len(f_missing) == 1 and "no f " in f_missing[0] and f_missing[0].endswith("for Zn")
+    assert len(notes("tzpp", "Pb", "H")) == 3   # derived (Pb), no d (H), no f (H, Pb)
+    assert notes("tzpp", "Pb", "H", flags=("-q",)) == []
+
+
+def test_basis_command_separates_derived_from_tabulated_elements(capsys):
+    assert main(["basis", "tz"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "54 tabulated" in out and "32 derived" in out
+    assert main(["basis", "dz"]) == EXIT_OK
+    assert "derived" not in capsys.readouterr().out
+
+
 def test_log_records_the_error(tmp_path):
     log = tmp_path / "run.log"
     assert main(["run", str(tmp_path / "missing.yaml"), "--log", str(log)]) == EXIT_INPUT

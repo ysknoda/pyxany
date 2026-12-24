@@ -69,6 +69,35 @@ def sto_exponents(basis_key: str) -> dict[str, list]:
     return out
 
 
+def derived_triple_zeta(basis_key: str) -> list[str]:
+    """Elements whose exponents this key derives from ``dz``, in order of Z."""
+    if not basis_key.lower().strip().startswith("tz"):
+        return []
+    tabulated = sto_table("tz")
+    return [s for s in sorted(elem.symbols(), key=elem.atomic_number) if s not in tabulated]
+
+
+def coverage_notes(molecule, basis_key: str) -> list[str]:
+    """Where an STO key gives an element less than its name says; empty otherwise.
+
+    Pseudo-hydrogens count as H, whose function list they get.
+    """
+    key = basis_key.lower().strip()
+    if key not in STO_KEYS:
+        return []
+    present = sorted({a.element for a in molecule}, key=elem.atomic_number)
+    derived = derived_triple_zeta(key)
+    rows = [("exponents derived from dz, not tabulated,", [s for s in present if s in derived])]
+    if key.endswith("p"):
+        rows.append(("no d polarization functions",
+                     [s for s in present if s not in sto_table("pol_d")]))
+    if key.endswith("pp"):
+        rows.append(("no f polarization functions",
+                     [s for s in present if s not in sto_table("pol_f")]))
+    return [f"  [note] basis {key}: {text} for {', '.join(symbols)}"
+            for text, symbols in rows if symbols]
+
+
 def build_sto_basis(molecule, basis_key: str, pseudo_zeta=None) -> list[STO]:
     """One STO per tabulated exponent, for every atom of ``molecule``.
 
@@ -104,7 +133,7 @@ def build_sto_basis(molecule, basis_key: str, pseudo_zeta=None) -> list[STO]:
 
         entries = table.get(atom.element)
         if not entries:
-            raise KeyError(f"basis '{basis_key}' has no entry for element '{atom.element}'")
+            raise ConfigError(f"basis '{basis_key}' has no entry for element '{atom.element}'")
         for n, l, m, zeta in entries:
             name = labels.get((n, l, m), f"{n}{l}{m}")
             functions.append(

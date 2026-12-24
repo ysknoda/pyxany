@@ -81,6 +81,8 @@ def _key_covers(key: str) -> list[str]:
 
 
 def _key_report(key: str, element: str | None) -> int:
+    from ..basis.sto import derived_triple_zeta
+
     covers = _key_covers(key)
     if element:
         ok = element in covers
@@ -89,5 +91,12 @@ def _key_report(key: str, element: str | None) -> int:
         print(f"  basis {key}: {element} {'is' if ok else 'is NOT'} covered")
         return EXIT_OK if ok else EXIT_INPUT
     print(f"  {key}: {len(covers)} elements")
-    print("  " + " ".join(covers))
+    derived = derived_triple_zeta(key)
+    if derived:
+        tabulated = [s for s in covers if s not in derived]
+        print(f"  {len(tabulated)} tabulated: " + " ".join(tabulated))
+        print(f"  {len(derived)} derived from dz (middle exponent = geometric mean): "
+              + " ".join(derived))
+    else:
+        print("  " + " ".join(covers))
     return EXIT_OK

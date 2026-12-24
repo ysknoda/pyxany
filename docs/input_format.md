@@ -150,15 +150,16 @@ runtime:
 | `631gd` | H, C-F, Na-Mg, Si, S-K, Fe, Zn | C-F, Na-Mg, Si, S-K, Fe, Zn | - | not accepted |
 | `nao` | H-Rn (solved, not tabulated) | - | - | - |
 
-The Slater-type sets accept every element from H to Rn, and **nothing is
-printed when a table does not reach an element**:
+The Slater-type sets accept every element from H to Rn. Where a table does not
+reach an element the run continues, and the command prints a `[note]`:
 
 - `tz`, `tzp` and `tzpp` for Cs-Rn are not tabulated triple-zeta sets. Each
   double-zeta pair gains its geometric mean as a third exponent.
 - An element outside a polarization column gets no such functions: H-Be are
   never polarized, and `tzpp` equals `tzp` from K on.
 
-`pyxany basis KEY` lists the elements a key accepts, the derived ones included.
+`pyxany basis KEY` lists the elements a key accepts, the derived ones apart. An
+element that a Gaussian set does not have is an input error (exit code 1).
 Basis functions go up to f (l = 3).
 
 ### Notes on a few settings

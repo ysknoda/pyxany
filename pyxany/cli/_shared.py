@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..basis.sto import coverage_notes
 from ..config import Config, ConfigError
 from ..io.yaml_input import load_config, load_molecule
 from ..parallel import is_root, mpi_print, set_numba_mode
@@ -47,7 +48,7 @@ def prepare(args) -> tuple[Config, object]:
     _apply_passivation_basis(cfg, molecule)
     if cfg.runtime.verbosity:
         # here, not in run_scf: an optimization or a scan runs many SCFs
-        for line in heavy_element_warning(molecule):
+        for line in heavy_element_warning(molecule) + coverage_notes(molecule, cfg.basis.set):
             mpi_print(line)
     return cfg, molecule
 

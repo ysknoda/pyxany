@@ -11,12 +11,16 @@ Clean-up items T0 of the roadmap (ADR 0016). No computed number changes.
   report of every core-hole transition state, with the hydrogen-like estimate
   of the missing shift for a 1s hole.
 - `docs/input_format.md` lists the elements each basis set covers (N5),
-  including what used to be undocumented: `tz*` exponents for Cs-Rn are derived
-  from `dz`, and elements without polarization functions are passed silently.
+  and a command now prints a note where a Slater-type set gives an element less
+  than its name says: `tz*` exponents for Cs-Rn are derived from `dz`, and some
+  elements have no d or f polarization functions. Both used to pass silently.
+  `pyxany basis tz` lists derived and tabulated elements apart (it said 86).
 - CI: a macOS (arm64) job for the fast suite (N6).
 
 ### Fixed
 
+- An element that a Gaussian basis set does not cover is an input error (exit
+  code 1); it was a KeyError with exit code 3.
 - The Bragg-Slater radii are marked "source unverified"; they do not match the
   paper they were attributed to. The values are unchanged (B1).
 - Spelling left over from the American-spelling sweep (N1); the README points

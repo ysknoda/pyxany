@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..config import ConfigError
+from ..data import elements as elem
 from ..data.loaders import gto_polarization_exponents, gto_table
 from .harmonics import lm_pairs
 from .types import GTO
@@ -86,9 +87,10 @@ def build_gto_basis(molecule, basis_key: str, pseudo_zeta=None) -> list:
 
         shells = table.get(atom.element)
         if shells is None:
-            raise KeyError(
+            covered = ", ".join(sorted(table, key=elem.atomic_number))
+            raise ConfigError(
                 f"GTO basis '{basis_key}' does not cover element '{atom.element}'. "
-                f"Covered: {', '.join(sorted(table))}. Use an STO basis instead."
+                f"Covered: {covered}. Use an STO basis instead."
             )
         counts: dict[tuple[int, int], int] = {}
         for l, m, prims in _expand_shells(shells):
