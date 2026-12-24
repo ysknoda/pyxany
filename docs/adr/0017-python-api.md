@@ -1,6 +1,6 @@
 # 0017. Python API
 
-- Status: Proposed
+- Status: Accepted; implemented 2026-12-24
 - Date: 2026-11-17
 - Decisions: Q93, Q95, Q103
 - Roadmap item: A1 (ADR 0016)
@@ -72,6 +72,33 @@ Out of scope: an ASE calculator adapter (backlog; it adds a dependency).
 4. The existing CLI tests must pass unchanged; they are the regression test
    of the thin layer.
 5. README section "From Python", marked provisional.
+
+## As implemented
+
+Details the decision left open, settled while writing the code:
+
+- `pyxany/api.py` holds both layers: the public functions, and the bodies
+  (`single_point`, `relax`, `scan_points`) that the commands call with their
+  own resolved configuration.
+- **Verbosity.** The functions take `verbosity=` (default 0). A
+  `runtime.verbosity` in the input is for the commands and is ignored here,
+  because a `Config` cannot tell a given 1 from the default 1; in `overrides`
+  it counts.
+- **Process-wide state.** The numba mode and the timing registry are restored
+  after each call, also inside a caller's own `timer` block. A result keeps its
+  own timings and raw force residual; both used to be read from globals when
+  the JSON was written, so a second run would have changed the first result.
+- **The caller's input is never modified**; `result.config` is the resolved copy.
+- **Trajectory.** `pyxany opt` still streams `_traj.xyz` step by step;
+  `optimize` keeps the frames in memory and `write` writes them.
+- `restart=` is available next to `checkpoint=`. `OptimizeResult.converged`
+  needs both the forces and the final SCF to have converged.
+- `import pyxany` stays at about 0.06 s: the functions are loaded on first use
+  (scipy and numba take about 1.5 s).
+
+Checked against the previous commit on 21 command lines (run, opt, scan,
+forces, gridcheck, validate; converged, unconverged and failing): same exit
+codes, files, reports and JSON values to 1e-9, timings apart.
 
 ## Consequences
 

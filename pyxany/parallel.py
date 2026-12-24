@@ -156,6 +156,11 @@ def set_numba_mode(mode: str) -> None:
     _NUMBA_MODE = mode
 
 
+def numba_mode() -> str:
+    """The mode last set, so that a caller can put it back."""
+    return _NUMBA_MODE
+
+
 def numba_enabled() -> bool:
     if _NUMBA_MODE == "off" or not _NUMBA_INSTALLED:
         return False

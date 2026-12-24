@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Python API (A1, ADR 0017), provisional: `pyxany.run`, `pyxany.optimize` and
+  `pyxany.scan` take a YAML path, a mapping or a `Config` and return a result
+  object. They print and write nothing unless asked; `result.write(outdir)`
+  writes the files of the command, `result.to_dict()` is the content of
+  `_results.json`. The commands `run`, `opt` and `scan` now call the same code.
+
+### Fixed
+
+- `pyxany run -q --json` without matplotlib printed the "skipping the figure"
+  note before the JSON on stdout, so the output did not parse. `-q` now
+  suppresses the note.
+- `pyxany scan --steps 0` is an input error (exit code 1), not a runtime error.
+
 ## 0.2.0a5 (2026-12-24)
 
 Clean-up items T0 of the roadmap (ADR 0016). No computed number changes.

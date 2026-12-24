@@ -21,7 +21,7 @@ consequences. Status is one of `Proposed`, `Accepted`, `Superseded by NNNN`.
 | [0014](0014-scf-self-consistency-test.md) | SCF convergence requires self-consistency (commutator test) | Accepted |
 | [0015](0015-default-radial-grid.md) | Default radial grid n_r = 45 | Accepted |
 | [0016](0016-roadmap-after-0.2.0a4.md) | Roadmap after 0.2.0a4 | Accepted (items Proposed) |
-| [0017](0017-python-api.md) | Python API | Proposed |
+| [0017](0017-python-api.md) | Python API | Accepted |
 | [0018](0018-geometry-optimization-restart.md) | Geometry-optimization restart | Proposed |
 | [0019](0019-cube-output-and-esp.md) | Cube output and electrostatic potential | Proposed |
 | [0020](0020-cutting-a-cluster-from-a-crystal.md) | Cutting a cluster from a crystal | Proposed |

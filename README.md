@@ -28,6 +28,7 @@ electron-counting rule.
   energies (`transition_state:`).
 - Mulliken, Loewdin and Mayer analyses, bond overlap populations with
   COOP-type and partial-DOS figures, dipole moments.
+- A Python API (`pyxany.run`, `pyxany.optimize`, `pyxany.scan`).
 - Optional numba kernels and MPI domain decomposition for clusters of a few
   hundred atoms.
 
@@ -98,6 +99,32 @@ pyxany run water.yaml --set scf.alpha=0.75 --set grid.n_r=40 --basis dzp
 `--dry-run` reports grid size, memory and screening before committing to a job.
 Exit codes let batch scripts branch on the outcome: `0` success, `1` input
 error, `2` SCF not converged, `3` runtime error, `4` optimization not converged.
+
+### From Python
+
+```python
+import pyxany
+
+result = pyxany.run("water.yaml", overrides={"scf.alpha": 0.75})
+print(result.converged, result.energy, result.gap_ev)   # Hartree, eV
+print(result.forces)                                    # Hartree/Bohr
+result.write("results")                                 # the files 'pyxany run' writes
+
+opt = pyxany.optimize("water.yaml")
+curve = pyxany.scan("water.yaml", coord="bond:0,1", start=0.8, stop=1.2, steps=9)
+print(opt.converged, curve.minimum)
+```
+
+The input is a YAML path, a mapping with the same keys, or a `Config`. The
+functions print nothing (`verbosity=1` prints what the command does) and write
+nothing until `write()` is called; `checkpoint="file.npz"` and `restart=` keep
+and reuse the SCF state. An unconverged calculation is returned with
+`converged == False`, so check it; a bad input raises
+`pyxany.config.ConfigError`. `result.scf` holds the matrices and orbitals, and
+`result.to_dict()` is the content of `<prefix>_results.json`.
+
+**Provisional:** while the package is alpha, this API may change between
+releases.
 
 ### Parallel and long runs
 

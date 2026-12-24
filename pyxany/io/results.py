@@ -12,11 +12,14 @@ from ..properties import bond_orders, core_gap, loewdin, loewdin_orbital_weights
 from ..timing import REGISTRY
 
 
-def result_dict(result, config, forces=None, dipole=None, extra: dict | None = None) -> dict:
-    """A JSON-serialisable summary of a calculation."""
+def result_dict(result, config, forces=None, dipole=None, extra: dict | None = None, *,
+                raw_residual: float | None = None, timing: dict | None = None) -> dict:
+    """A JSON-serialisable summary of a calculation.
+
+    ``raw_residual`` is |sum F| before projection. ``timing`` defaults to the
+    timers running now.
+    """
     mol, basis = result.molecule, result.basis
-    pop = mulliken(result.P, result.S, basis, mol)
-    bo = bond_orders(result)
     homo, lumo = result.homo_lumo()
     out = {
         "code": {"name": "pyxany", "version": _version()},
@@ -63,17 +66,7 @@ def result_dict(result, config, forces=None, dipole=None, extra: dict | None = N
                 for k, v in result.homo_lumo_by_spin().items()
             },
         },
-        "population": {
-            "mulliken_gross": [float(x) for x in pop["gross"]],
-            "mulliken_charges": [float(x) for x in pop["charges"]],
-            "loewdin_charges": [
-                float(x) for x in loewdin(result.P, result.S, basis, mol)["charges"]
-            ],
-            "mayer_bond_orders": [[float(x) for x in row] for row in bo],
-            # same values; old key kept for existing readers (ADR 0012, F15)
-            "wiberg_bond_orders": [[float(x) for x in row] for row in bo],
-            "spin_populations": _spin_block(result, basis, mol),
-        },
+        "population": population_dict(result),
         "units": {
             "energy": "hartree",
             "length": "angstrom",
@@ -127,19 +120,35 @@ def result_dict(result, config, forces=None, dipole=None, extra: dict | None = N
         out["forces_hartree_per_bohr"] = [[float(v) for v in row] for row in forces]
         out["max_force"] = float(np.abs(forces).max())
         out["force_translation_residual"] = float(np.linalg.norm(forces.sum(axis=0)))
-        from ..forces.analytic import compute_forces as _compute_forces
-
-        raw = getattr(_compute_forces, "last_translation_residual", None)
         # The projected residual is ~0 by construction; this is the informative one.
-        out["force_translation_residual_raw"] = None if raw is None else float(raw)
+        out["force_translation_residual_raw"] = (
+            None if raw_residual is None else float(raw_residual))
     if dipole is not None:
         out["dipole_debye"] = [float(v) for v in dipole]
         out["dipole_magnitude_debye"] = float(np.linalg.norm(dipole))
     if config.output.timing:
-        out["timing"] = REGISTRY.to_dict()
+        out["timing"] = REGISTRY.to_dict() if timing is None else timing
     if extra:
         out.update(extra)
     return out
+
+
+def population_dict(result) -> dict:
+    """Charges, bond orders and spin populations per atom."""
+    mol, basis = result.molecule, result.basis
+    pop = mulliken(result.P, result.S, basis, mol)
+    bo = [[float(x) for x in row] for row in bond_orders(result)]
+    return {
+        "mulliken_gross": [float(x) for x in pop["gross"]],
+        "mulliken_charges": [float(x) for x in pop["charges"]],
+        "loewdin_charges": [
+            float(x) for x in loewdin(result.P, result.S, basis, mol)["charges"]
+        ],
+        "mayer_bond_orders": bo,
+        # same values; old key kept for existing readers (ADR 0012, F15)
+        "wiberg_bond_orders": bo,
+        "spin_populations": _spin_block(result, basis, mol),
+    }
 
 
 def _grids(result, config) -> dict:
@@ -174,11 +183,11 @@ def _number(v):
     return v
 
 
-def _json_safe(obj):
+def json_safe(obj):
     if isinstance(obj, dict):
-        return {k: _json_safe(v) for k, v in obj.items()}
+        return {k: json_safe(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [_json_safe(v) for v in obj]
+        return [json_safe(v) for v in obj]
     return _number(obj)
 
 
@@ -198,7 +207,7 @@ def write_json(path, payload: dict) -> None:
     Every _results.json used to contain "dE": Infinity, which strict JSON
     readers reject (ADR 0012 P0).
     """
-    Path(path).write_text(json.dumps(_json_safe(payload), indent=2, allow_nan=False) + "\n")
+    Path(path).write_text(json.dumps(json_safe(payload), indent=2, allow_nan=False) + "\n")
 
 
 def write_text(path, text: str) -> None:

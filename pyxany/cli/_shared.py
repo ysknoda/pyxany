@@ -6,11 +6,10 @@ from pathlib import Path
 
 import numpy as np
 
-from ..basis.sto import coverage_notes
-from ..config import Config, ConfigError
-from ..io.yaml_input import load_config, load_molecule
-from ..parallel import is_root, mpi_print, set_numba_mode
-from ..relativity import heavy_element_warning
+from ..api import load_structure, make_basis, select_backend
+from ..config import Config
+from ..io.yaml_input import load_config
+from ..parallel import is_root, mpi_print
 from ..timing import REGISTRY
 from .overrides import parse_overrides
 
@@ -25,10 +24,7 @@ def prepare(args) -> tuple[Config, object]:
     # time, since the backend used to be fixed when pyxany.parallel was imported
     cli_numba = getattr(args, "numba", None)
     mode = cfg.runtime.numba if cli_numba is None else ("on" if cli_numba else "off")
-    try:
-        set_numba_mode(mode)
-    except RuntimeError as exc:
-        raise ConfigError(str(exc)) from None
+    select_backend(mode)
     if getattr(args, "outdir", None):
         cfg.output.dir = args.outdir
     if getattr(args, "no_figure", False):
@@ -38,34 +34,11 @@ def prepare(args) -> tuple[Config, object]:
     REGISTRY.enabled = cfg.output.timing
     cfg.runtime.verbosity = verbosity(args, cfg.runtime.verbosity)
 
-    molecule = load_molecule(cfg)
-    bad = [p for p in cfg.properties.overlap_population.get("pairs", [])
-           if max(p) >= len(molecule) or p[0] == p[1]]
-    if bad:
-        raise ConfigError(f"properties.overlap_population.pairs {bad}: atom indices are "
-                          f"0-based and must name two different atoms of the "
-                          f"{len(molecule)} in {cfg.molecule.structure}")
-    _apply_passivation_basis(cfg, molecule)
-    if cfg.runtime.verbosity:
-        # here, not in run_scf: an optimization or a scan runs many SCFs
-        for line in heavy_element_warning(molecule) + coverage_notes(molecule, cfg.basis.set):
-            mpi_print(line)
-    return cfg, molecule
-
-
-def _apply_passivation_basis(cfg, molecule) -> None:
-    """Derive 1s exponents for any pseudo-hydrogen species present."""
-    if not any(a.is_pseudo for a in molecule):
-        return
-    from ..basis.pseudo_h import derive_exponents
-
-    cfg._pseudo_zeta = derive_exponents(molecule, cfg.scf.alpha_for("H"), cfg.grid.atom["n_points"])
+    return cfg, load_structure(cfg)
 
 
 def build_molecule_basis(cfg, molecule):
-    from ..basis import build_basis
-
-    return build_basis(molecule, cfg, getattr(cfg, "_pseudo_zeta", None))
+    return make_basis(cfg, molecule)
 
 
 def verbosity(args, default: int = 1) -> int:

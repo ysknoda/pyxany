@@ -44,6 +44,22 @@ class OptimizationResult:
     n_steps: int
     trajectory: list = field(default_factory=list)
     scf: object = None
+    #: where the frames were streamed while it ran, or None
+    trajectory_path: Path | None = None
+
+
+def write_trajectory(path, molecule, trajectory) -> None:
+    """Write recorded evaluations (``OptimizationResult.trajectory``) as .xyz frames."""
+    frame = molecule.copy()
+    open(path, "w").close()
+    for step in trajectory:
+        frame.positions = step["positions"]
+        append_frame(path, frame, _frame_comment(step))
+
+
+def _frame_comment(step: dict) -> str:
+    return (f"step {step['step']}  E = {step['E']:.9f} Ha  "
+            f"max|F| = {step['f_max']:.3e} Ha/Bohr")
 
 
 def freeze_mask(molecule, freeze) -> np.ndarray:
@@ -74,8 +90,12 @@ def freeze_mask(molecule, freeze) -> np.ndarray:
 
 
 def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
-                      checkpoint_path=None) -> OptimizationResult:
-    """Relax the geometry until ``max|F| < config.optimize.f_max``."""
+                      checkpoint_path=None, stream_trajectory: bool = True) -> OptimizationResult:
+    """Relax the geometry until ``max|F| < config.optimize.f_max``.
+
+    ``stream_trajectory=False`` keeps the frames in the result only, whatever
+    ``optimize.trajectory`` says (the Python API writes no file by itself).
+    """
     opt_cfg = config.optimize
     frozen = freeze_mask(molecule, opt_cfg.freeze)
     moving = np.where(~frozen)[0]
@@ -85,7 +105,7 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
     current = molecule.copy()
     state = {"n": 0, "best": None, "traj": [], "scf": None}
     traj_path = None
-    if opt_cfg.trajectory and is_root():
+    if stream_trajectory and opt_cfg.trajectory and is_root():
         # Same directory as every other output file, not the working directory.
         out_dir = Path(config.output.dir)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -141,9 +161,7 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
                               "f_max": f_max, "scf_converged": bool(result.converged),
                               "positions": current.positions.copy()})
         if traj_path:
-            append_frame(traj_path, current,
-                         f"step {state['n']}  E = {result.total_energy:.9f} Ha  "
-                         f"max|F| = {f_max:.3e} Ha/Bohr")
+            append_frame(traj_path, current, _frame_comment(state["traj"][-1]))
         record = (result.total_energy, forces.copy(), current.positions.copy(), result)
         # Keep the evaluation the result will report: the lowest energy (which is
         # where L-BFGS-B ends, res.x) -- not simply the last one, which is often a
@@ -195,7 +213,8 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
 
     return OptimizationResult(converged=converged, molecule=current, energy=energy,
                               forces=forces, n_steps=state["n"],
-                              trajectory=state["traj"], scf=state["scf"])
+                              trajectory=state["traj"], scf=state["scf"],
+                              trajectory_path=traj_path)
 
 
 def _report_geometry(molecule, verbose: int) -> None:

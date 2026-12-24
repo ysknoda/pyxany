@@ -13,7 +13,7 @@ from ..properties import (
 )
 
 
-def format_results(result, config, forces=None, dipole=None) -> str:
+def format_results(result, config, forces=None, dipole=None, *, raw_residual=None) -> str:
     """Full text report for a converged SCF."""
     out: list[str] = []
     w = out.append
@@ -167,10 +167,9 @@ def format_results(result, config, forces=None, dipole=None) -> str:
         # been projected out, so it validates nothing. The pre-projection
         # residual does: it measures the grid-derivative error, and therefore
         # whether a requested force convergence is resolvable on this grid.
-        raw = _raw_translation_residual()
-        if raw is not None:
+        if raw_residual is not None:
             w(
-                f"  raw |sum F| before projection = {raw:.2e} "
+                f"  raw |sum F| before projection = {raw_residual:.2e} "
                 f"(grid-derivative error; refine the grid to reduce it)"
             )
         w("")
@@ -357,10 +356,3 @@ def _orbital_table(w, eps, occ, label, n_extra: int = 5) -> None:
         elif rank == n_occ:
             tag = "  <- LUMO"
         w(f"  {rank + 1:>4}  {occ[i]:>7.4f}  {eps[i]:>13.6f}  {eps[i] * HARTREE_TO_EV:>12.4f}{tag}")
-
-
-def _raw_translation_residual():
-    """The |sum F| the analytic force routine saw before projecting."""
-    from ..forces.analytic import compute_forces
-
-    return getattr(compute_forces, "last_translation_residual", None)

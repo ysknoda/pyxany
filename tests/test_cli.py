@@ -201,6 +201,9 @@ def test_run_without_matplotlib_skips_the_figure(project, monkeypatch, capsys):
     assert main(["run", str(project / "co.yaml")]) == EXIT_OK
     assert "matplotlib is not installed" in capsys.readouterr().out
     assert not list((project / "results").glob("*.png"))
+    # with -q the note must not precede the JSON on stdout (it did up to 0.2.0a5)
+    assert main(["run", str(project / "co.yaml"), "-q", "--json"]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["scf"]["converged"]
 
 
 def test_input_errors_exit_1(tmp_path):

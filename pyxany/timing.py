@@ -60,6 +60,16 @@ class TimingRegistry:
         self._counter = 0
 
     @contextmanager
+    def isolated(self, enabled: bool):
+        """Time a block from zero, then restore the caller's sections and open timers."""
+        saved = self.sections, self._stack, self._counter, self.enabled
+        self.sections, self._stack, self._counter, self.enabled = {}, [], 0, enabled
+        try:
+            yield self
+        finally:
+            self.sections, self._stack, self._counter, self.enabled = saved
+
+    @contextmanager
     def __call__(self, name: str):
         if not self.enabled:
             yield

@@ -64,7 +64,7 @@ when it lands.
 
 | id | item | size | depends on | status |
 |---|---|---|---|---|
-| A1 | Python API `pyxany.run`, `pyxany.optimize`, `pyxany.scan`; the CLI becomes a thin layer (ADR 0017) | M | T0 | Proposed |
+| A1 | Python API `pyxany.run`, `pyxany.optimize`, `pyxany.scan`; the CLI becomes a thin layer (ADR 0017) | M | T0 | Done 2026-12-24 |
 | N4 | Resumable geometry optimization: per-step ledger and `opt --restart` (ADR 0018) | S-M | A1 | Proposed |
 | A2 | Gaussian cube output of orbitals, densities and the electrostatic potential, in-run and from a checkpoint (ADR 0019) | M | A1 | Proposed |
 
@@ -102,7 +102,7 @@ of items.
 
 ### Design ADRs (Q94, Q106)
 
-Written now, status `Proposed`: 0017 (A1), 0018 (N4), 0019 (A2), 0020 (N3),
+Written now, status `Proposed` until implemented: 0017 (A1), 0018 (N4), 0019 (A2), 0020 (N3),
 0021 (A3), 0022 (A5). A4, A6, A7, A8 and A10 get theirs when they are
 scheduled, because the outcome of A3 and of using the earlier items changes
 their premises.
