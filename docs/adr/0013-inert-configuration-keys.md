@@ -1,6 +1,6 @@
 # 0013. Configuration keys that are validated but never read
 
-- Status: Accepted; implemented 2026-11-14 (roadmap items F3, F18)
+- Status: Accepted; implemented 2026-11-14 (roadmap items F3, F18); the `properties.esp` decision is superseded by ADR 0019
 - Date: 2026-11-13
 - Decisions: Q67, Q73
 
@@ -54,3 +54,6 @@ A test pins each case: every removed key is rejected with its message, and
 - YAML 1.1 reads a bare `numba: off` as the boolean false; booleans are
   accepted as on/off.
 - `--set` now accepts only dataclass fields (it could replace methods).
+- 2026-11-17: ADR 0019 replaces the decision on `properties.esp`. The key is
+  not implemented but removed, and the electrostatic potential is requested
+  as `output.cube.esp`.

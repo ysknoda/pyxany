@@ -1,6 +1,6 @@
 # 0012. Roadmap after 0.1: fixes, features and the first GitHub release
 
-- Status: Accepted (roadmap); each item below carries its own status
+- Status: Superseded by 0016 (2026-11-17); the open items R0, A1-A8, A10 and G2 are carried over there
 - Date: 2026-11-13
 - Decisions: Q65-Q81
 - Supersedes: ADR 0008 (backlog); the "nothing is pushed to GitHub" rule of ADR 0007
@@ -55,7 +55,7 @@ Size: S <= 1 day, M a few days, L a week or more.
 | F3 | Seven configuration keys are validated but read nowhere (same class as the `checkpoint_every` HIGH of 2026-08-27): `runtime.numba`, `runtime.mpi`, `runtime.verbosity`, `passivation.scheme`, `passivation.basis`, `properties.bde`, `properties.esp`; `--numba` has no effect. Design in ADR 0013 | S | -- | Done (ADR 0013; YAML on/off booleans accepted) |
 | F4 | `--log`: input and runtime errors go to stderr only, so the log of a failed run is empty (measured: 0 bytes); every MPI rank opens the log with mode `w`. Route error messages into the log and open it on rank 0 only | S | -- | Done 2026-11-14 |
 | F5 | The summary figure (`<prefix>_results.png`) of a UKS run draws the alpha levels only while its HOMO/LUMO span both channels (`plotting.summary_figure`); the bonding figures were already fixed | S | -- | Done 2026-11-14 |
-| F6 | Documentation drift: README (SciPy floor, `embed`, transition state, embedding, `alpha_hf`, restart) -- done in 0.2.0a1; ADR 0005 still says `--set` cannot reach nested keys (fixed by ADR 0009) | S | -- | README done in 0.2.0a1; ADR 0005 note Proposed |
+| F6 | Documentation drift: README (SciPy floor, `embed`, transition state, embedding, `alpha_hf`, restart) -- done in 0.2.0a1; ADR 0005 still says `--set` cannot reach nested keys (fixed by ADR 0009) | S | -- | Done (README in 0.2.0a1; note added to ADR 0005) |
 | F7 | Without matplotlib, `pyxany run` failed with exit code 3 after a converged SCF: the guard imported `pyxany.plotting`, which imports matplotlib only inside its functions. Found by the wheel smoke test while preparing 0.2.0a1; the CI package job (bare wheel, `pyxany run h2o.yaml`) would have failed on it. Guard on matplotlib itself; regression test | S | -- | Done in 0.2.0a1 |
 | F8 | The SCF could report convergence without self-consistency (energy and density tests only); the N2 1s transition state stopped 65 meV off at the defaults and the slow test failed on Linux CI. Found by the first CI run. Design in ADR 0014 | S | -- | Done in 0.2.0a2 |
 | F9 | The UKS diagonalization ignores `scf.s_threshold` (`_diagonalize_uks` calls `solve_generalized` with the default 5e-4); found with F8 | S | -- | Done 2026-11-14 |
@@ -136,7 +136,7 @@ it (UNCERTAIN; values themselves fine); `projected_dos(e_min=None)`; `-q
 
 | id | item | status |
 |---|---|---|
-| G1 | GitHub repository `ysknoda/pyxany`, created private; made public once CI is green. Alpha release `0.2.0a1` (tag `v0.2.0a1`, `Development Status :: 3 - Alpha`, README alpha notice, GitHub pre-release), following the user's published packages (akitsushima, mizuho, amaterasu). Build backend stays hatchling with an SPDX license declaration (Q77). Author name only in LICENSE, pyproject and CITATION.cff (Q78) | In progress |
+| G1 | GitHub repository `ysknoda/pyxany`, created private; made public once CI is green. Alpha release `0.2.0a1` (tag `v0.2.0a1`, `Development Status :: 3 - Alpha`, README alpha notice, GitHub pre-release), following the user's published packages (akitsushima, mizuho, amaterasu). Build backend stays hatchling with an SPDX license declaration (Q77). Author name only in LICENSE, pyproject and CITATION.cff (Q78) | Done (public since 0.2.0a2; 0.2.0a4 released 2026-11-16) |
 | G2 | PyPI. The name `pyxany` was unregistered on 2026-11-13 (HTTP 404). Prerequisites: P0 and its gate, A1 (a stable Python API) | Proposed |
 
 ### Features
