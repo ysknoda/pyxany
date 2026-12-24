@@ -44,7 +44,7 @@ def project(tmp_path):
     return tmp_path
 
 
-@pytest.mark.parametrize("command", ["run", "opt", "forces", "scan", "cube", "passivate",
+@pytest.mark.parametrize("command", ["run", "opt", "forces", "scan", "cube", "cut", "passivate",
                                      "gridcheck", "validate", "init", "basis", "info"])
 def test_every_subcommand_has_help(command):
     parser = build_parser()

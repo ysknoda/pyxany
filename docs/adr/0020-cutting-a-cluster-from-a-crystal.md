@@ -1,6 +1,6 @@
 # 0020. Cutting a cluster from a crystal
 
-- Status: Proposed
+- Status: Accepted; implemented 2026-12-24
 - Date: 2026-11-17
 - Decisions: Q97
 - Roadmap item: N3 (ADR 0016)
@@ -26,7 +26,7 @@ need this to be reproducible.
 A command `pyxany cut`:
 
 ```bash
-pyxany cut POSCAR --center Si1 --shells 3 -o si29.xyz
+pyxany cut POSCAR --center Si1 --radius 4.6 -o si29.xyz
 pyxany cut mgo_crystal.yaml --center 0,0,0 --shells 2 -o mg19o6.xyz
 pyxany cut POSCAR --center Mg1 --radius 3.2 -o mg13o6.xyz --charge Mg=+2,O=-2
 ```
@@ -85,6 +85,44 @@ bonds, and the next command to run.
 3. The neighbor search reuses the one `passivation/detect.py` builds once
    (ADR 0012, F17).
 4. `docs/passivation.md` and `docs/embedding.md` start from `cut`.
+
+## As implemented
+
+Two statements above were wrong, found before the code was written:
+
+- **`--shells 3` in Si gives 41 atoms, not 29.** The first example and step 1
+  mixed up two definitions. Shells of the bond graph hold 4, 12, 24 atoms;
+  29 (47, 87) is the count by distance, `--radius 4.6` (6.0, 7.1). The
+  definition of `--shells` stands, since Mg19O6 needs it; the example above is
+  corrected.
+- **The bond rule of `passivate` joined cations.** Mg-Mg in MgO is at 2.977 A,
+  inside 1.20 x 2 x 1.41 = 3.384 A, so `--shells 2` could not give Mg19O6, and
+  `passivate` already took Mg there for 18-coordinate. The shared rule now
+  drops a pair of metal atoms that both bond to nonmetals and are further apart
+  than 1.1 times that bond. Nearest cations are at least 2/sqrt(3) = 1.15 bond
+  lengths apart in CsCl, 1.41 in rock salt and 1.63 in zinc blende; the Ga-Ga
+  pair of GaSe, a real bond, is as long as its Ga-Se bond and stays.
+
+Settled while writing the code (`pyxany/crystal.py`, `pyxany/io/poscar.py`,
+`pyxany/cli/cut.py`):
+
+- The neighbor search is periodic, on the sites of the cell, rather than
+  `neighbor_lists` on a finite block; the rule is the same function.
+- `<stem>_reference.xyz` is the cluster plus every atom bonded to it, which is
+  the smallest block with full coordination for every cluster atom.
+- `passivate --reference` also takes the coordination numbers from the
+  reference; in MgO6 no O shows its bulk coordination.
+- `<stem>_crystal.yaml` has `origin` (0, 0, 0) and shifted sites, because
+  `embed` centers its block on fractional (0, 0, 0); any other origin would put
+  the cluster off the middle of the block. `cells` grows with the cluster.
+- Atoms closer than half the sum of their covalent radii are an input error.
+  An output that would overwrite the input is refused.
+- `cut` warns about a polar cell, which `embed` refuses, and about an element
+  with several coordination numbers, for which `passivate` has only one charge.
+
+Checked against ASE for rutile, wurtzite, zinc blende, CsCl, rock salt,
+fluorite, perovskite, GaSe and fcc: coordination numbers and the number of atoms
+within 6.3 A agree. `cut` and `passivate` reproduce the shipped `mgo6h.xyz`.
 
 ## Consequences
 

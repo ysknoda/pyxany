@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `pyxany cut` (N3, ADR 0020): a cluster from a POSCAR/CONTCAR or a crystal
+  YAML, by `--radius` or by `--shells` of bonded neighbors. It also writes the
+  reference block for `pyxany passivate` and, with formal charges, the input of
+  `pyxany embed`.
+
+### Changed
+
+- `pyxany passivate --reference` takes the coordination numbers from the
+  reference as well, unless `--coordination` is given. Without it, clusters
+  whose surface atoms never show their bulk coordination (MgO6, CdSe4) got too
+  few terminators.
+
+### Fixed
+
+- `pyxany passivate` counted neighboring cations as bonded where their covalent
+  radii overlap. Mg in Mg19O6 came out 18-coordinate, with 186 terminators of
+  charge 17/9 instead of 78 of 5/3. Oxides, halides and similar compounds of
+  metals with large radii are affected; Si, GaAs and CdSe are not.
+
 ## 0.2.0a6 (2026-12-24, tag only, no GitHub release)
 
 Items T1 of the roadmap (ADR 0016). No computed energy or force changes.

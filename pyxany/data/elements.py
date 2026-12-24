@@ -88,6 +88,16 @@ def bragg_slater_radius(symbol: str) -> float:
     return float(element_table()[symbol]["bragg_slater_bohr"])
 
 
+#: Everything else counts as a metal. Metalloids are listed because they bond
+#: like nonmetals in the compounds this package is used for (GaAs, CdTe, SiC).
+_NONMETALS = frozenset(
+    "H He B C N O F Ne Si P S Cl Ar Ge As Se Br Kr Sb Te I Xe At Rn".split())
+
+
+def is_metal(symbol: str) -> bool:
+    return symbol not in _NONMETALS
+
+
 def group(symbol: str) -> int:
     """Periodic-table group (1-18)."""
     return _z_to_group()[atomic_number(symbol)]

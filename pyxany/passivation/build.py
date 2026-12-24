@@ -86,14 +86,20 @@ def passivate(molecule, scheme: str = "pseudo_hydrogen", tolerance: float = 1.20
     neighbors = neighbor_lists(molecule, tolerance)
     bonds = bond_report(molecule, neighbors, tolerance)
     ideal, coord_warnings = ideal_coordination(molecule, neighbors, coordination)
+    # built once, not per surface atom (O(N^2) each; ADR 0012 P0)
+    ref_neighbors = neighbor_lists(reference, tolerance) if reference is not None else None
+    if reference is not None and not coordination:
+        # a small cluster need not hold a fully coordinated atom of every element
+        # (MgO6 has one-coordinated O only); the reference does (ADR 0020)
+        bulk, _ = ideal_coordination(reference, ref_neighbors)
+        ideal = {el: max(n, bulk.get(el, 0)) for el, n in ideal.items()}
+        coord_warnings = []
     # `ideal`, not the observed neighbor count: the charge is computed with the
     # ideal coordination, and a surface site has fewer neighbors than that.
     roles = assign_roles(molecule, neighbors, role_overrides, ideal)
 
     pos_ang = molecule.positions * BOHR_TO_ANG
     new_atoms = list(molecule.atoms)
-    # built once, not per surface atom (O(N^2) each; ADR 0012 P0)
-    ref_neighbors = neighbor_lists(reference, tolerance) if reference is not None else None
     species: dict[str, PseudoSpecies] = {}
     placements: list[dict] = []
     warnings: list[str] = list(coord_warnings)

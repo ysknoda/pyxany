@@ -7,6 +7,7 @@ from collections import Counter
 import numpy as np
 
 from ..constants import BOHR_TO_ANG
+from ..data.elements import is_metal
 from ..data.radii import bond_cutoff, covalent_radius
 
 #: Ideal directions for the common coordination polyhedra (unit vectors).
@@ -22,17 +23,53 @@ IDEAL_POLYHEDRA: dict[int, np.ndarray] = {
 }
 
 
+#: Two metal atoms that also bond to nonmetals are bonded to each other only up
+#: to this multiple of their metal-nonmetal bond. Covalent radii of metals are
+#: large enough to join next-nearest cations: Mg-Mg in MgO is at 2.977 A, inside
+#: 1.20 * 2 * 1.41 = 3.384 A. The nearest cations are sqrt(2) = 1.41 bond lengths
+#: apart in rock salt, sqrt(8/3) = 1.63 in zinc blende and 2/sqrt(3) = 1.15 in
+#: CsCl; a real metal-metal bond in a compound (the Ga-Ga pair of GaSe) is about
+#: as long as the metal-nonmetal one.
+METAL_CONTACT = 1.1
+
+
+def shortest_metal_bonds(bonds) -> dict[str, float]:
+    """``{metal: shortest bond to a nonmetal}`` from ``(element, element, distance)``."""
+    out: dict[str, float] = {}
+    for a, b, d in bonds:
+        for metal, other in ((a, b), (b, a)):
+            if is_metal(metal) and not is_metal(other):
+                out[metal] = min(d, out.get(metal, np.inf))
+    return out
+
+
+def is_metal_contact(a: str, b: str, distance: float, shortest: dict[str, float]) -> bool:
+    """Whether two metal atoms are neighboring cations rather than bonded."""
+    return (a in shortest and b in shortest
+            and distance > METAL_CONTACT * max(shortest[a], shortest[b]))
+
+
 def neighbor_lists(molecule, tolerance: float = 1.20) -> dict[int, list[int]]:
-    """``{atom: [neighbors]}`` using ``tolerance * (r_cov(A) + r_cov(B))``."""
+    """``{atom: [neighbors]}`` using ``tolerance * (r_cov(A) + r_cov(B))``.
+
+    Pairs of cations within that distance are left out, see METAL_CONTACT.
+    """
     pos = molecule.positions * BOHR_TO_ANG
     n = len(molecule)
-    out: dict[int, list[int]] = {i: [] for i in range(n)}
+    found = []
     for i in range(n):
         for j in range(i + 1, n):
             d = float(np.linalg.norm(pos[i] - pos[j]))
             if d < bond_cutoff(molecule[i].element, molecule[j].element, tolerance):
-                out[i].append(j)
-                out[j].append(i)
+                found.append((i, j, d))
+    shortest = shortest_metal_bonds(
+        (molecule[i].element, molecule[j].element, d) for i, j, d in found
+        if not (molecule[i].is_pseudo or molecule[j].is_pseudo))
+    out: dict[int, list[int]] = {i: [] for i in range(n)}
+    for i, j, d in found:
+        if not is_metal_contact(molecule[i].element, molecule[j].element, d, shortest):
+            out[i].append(j)
+            out[j].append(i)
     return out
 
 

@@ -32,9 +32,9 @@ import os
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 from ..config import ConfigError
+from ..crystal import element_of_label, read_crystal_yaml
 from ..embedding import write_charges
 from ..io.xyz import read_xyz
 from ..parallel import is_root, mpi_print
@@ -99,7 +99,7 @@ def remove_cluster_sites(positions, charges, labels, cluster, tol: float = 0.1,
                 f"lattice site (within {tol} A); check origin and lattice"
             )
         if check_elements:
-            wrong = [labels[h] for h in hit if _label_element(labels[h]) != atom.element]
+            wrong = [labels[h] for h in hit if element_of_label(labels[h]) != atom.element]
             if wrong:
                 raise ConfigError(
                     f"cluster atom {atom.symbol} at {np.round(atom.pos_angstrom, 4)} sits "
@@ -112,31 +112,13 @@ def remove_cluster_sites(positions, charges, labels, cluster, tol: float = 0.1,
     return positions[keep], charges[keep], kept_labels, removed
 
 
-def _label_element(label: str) -> str:
-    """Element symbol at the start of a site label ('O', 'O1', 'Zn_2', 'MG' -> 'Mg')."""
-    from ..data import elements as elem
-
-    letters = ""
-    for ch in str(label):
-        if not ch.isalpha() or len(letters) == 2:
-            break
-        letters += ch
-    two = letters[:1].upper() + letters[1:2].lower()
-    if len(letters) == 2 and elem.is_supported(two):
-        return two
-    return letters[:1].upper()
-
-
 def execute(args) -> int:
-    try:
-        spec = yaml.safe_load(Path(args.input).read_text())
-        base = Path(args.input).resolve().parent
-        lattice, sites = spec["lattice"], spec["sites"]
-        cells = int(spec.get("cells", 3))
-        origin = spec.get("origin", [0.0, 0.0, 0.0])
-    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
-        mpi_print(f"  [error] {args.input}: {exc}")
-        return EXIT_INPUT
+    crystal, spec = read_crystal_yaml(args.input)
+    base = Path(args.input).resolve().parent
+    lattice, cells = crystal.lattice, crystal.cells
+    sites = [(label, *f, charge) for label, f, charge in
+             zip(crystal.labels, crystal.fractional, crystal.charges, strict=True)]
+    origin = spec.get("origin", [0.0, 0.0, 0.0])
 
     pos, q, lab = evjen_charges(lattice, sites, cells, origin)
     cell_charge = sum(float(s[4]) for s in sites)

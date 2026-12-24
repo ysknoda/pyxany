@@ -100,7 +100,8 @@ pyxany opt cluster.yaml --freeze-core     # only the terminators move
 ## Workflow
 
 ```bash
-pyxany passivate cluster.xyz --coordination 4 \
+pyxany cut POSCAR --center Si1 --radius 4.6 -o cluster.xyz
+pyxany passivate cluster.xyz --reference cluster_reference.xyz \
      -o cluster_h.xyz --emit-yaml cluster_h.yaml
 pyxany opt cluster_h.yaml --freeze-core
 pyxany run cluster_h.yaml
@@ -111,7 +112,37 @@ terminator charge, each X–H\* distance with the radii it came from, and the
 total electron count — which must be an even integer if the counting rule has
 been satisfied.
 
-**Coordination numbers.** These are inferred as the largest coordination seen
+**Cutting the cluster.** `pyxany cut` reads a VASP POSCAR/CONTCAR (with the
+element line) or the crystal YAML of `pyxany embed`. It keeps either
+
+- `--radius R`: every atom within R Angstrom of the center, or
+- `--shells N`: the center atom and N shells of *bonded* neighbors.
+
+The two differ from the third shell on. In diamond Si the bond graph has shells
+of 4, 12 and 24 atoms (5, 17, 41 in total); the usual series by distance is
+
+| `--radius` (A) | cluster | dangling bonds |
+|---|---|---|
+| 4.6 | Si29 | 36 |
+| 6.0 | Si47 | 60 |
+| 7.1 | Si87 | 76 |
+
+`--center` is a site (`Si1`, the first Si of the file) or a fractional
+coordinate. The command prints the composition, the number of dangling bonds and
+the bonds it assumed, and writes `<stem>_reference.xyz`: the cluster plus every
+atom bonded to it. With that reference `passivate` takes both the directions and
+the coordination numbers from the crystal, and adds exactly one terminator per
+dangling bond. CIF files are not read; convert them to a POSCAR first.
+
+**What counts as a bond.** Two atoms closer than 1.20 times the sum of their
+covalent radii (`--tolerance`), except two metal atoms of a compound that are
+further apart than 1.1 times their metal-nonmetal bond: Mg-Mg in MgO (2.977 A)
+is inside the radius cutoff (3.384 A) but is not a bond.
+
+**One charge per element.** If an element has sites of different coordination
+(Ga in beta-Ga2O3), `cut` warns: `passivate` uses the largest one for all.
+
+**Coordination numbers.** Without `--reference` these are inferred as the largest coordination seen
 for each element, on the assumption that a fragment cut from a crystal keeps
 fully coordinated atoms in its interior. For small clusters that assumption
 fails and `--coordination` should be given explicitly; the tool warns when the

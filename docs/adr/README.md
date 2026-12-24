@@ -24,6 +24,6 @@ consequences. Status is one of `Proposed`, `Accepted`, `Superseded by NNNN`.
 | [0017](0017-python-api.md) | Python API | Accepted |
 | [0018](0018-geometry-optimization-restart.md) | Geometry-optimization restart | Accepted |
 | [0019](0019-cube-output-and-esp.md) | Cube output and electrostatic potential | Accepted |
-| [0020](0020-cutting-a-cluster-from-a-crystal.md) | Cutting a cluster from a crystal | Proposed |
+| [0020](0020-cutting-a-cluster-from-a-crystal.md) | Cutting a cluster from a crystal | Accepted |
 | [0021](0021-scf-performance-constraints.md) | SCF performance: constraints and acceptance | Proposed |
 | [0022](0022-initial-spin-guesses.md) | Initial spin guesses and <S^2> | Proposed |

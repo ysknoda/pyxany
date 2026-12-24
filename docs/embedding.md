@@ -3,6 +3,19 @@
 An ionic cluster cut from a crystal misses the Madelung potential of the rest
 of the lattice. pyxany adds it as fixed point charges (ADR 0010).
 
+## 0. Cut the cluster
+
+`pyxany cut` writes both the cluster and the crystal description of step 1:
+
+```bash
+pyxany cut POSCAR --center Mg1 --shells 2 --charge Mg=+2,O=-2 -o mg19o6.xyz
+pyxany embed mg19o6_crystal.yaml -o mg19o6_charges.xyz
+```
+
+It shifts the sites so that the cluster center is fractional (0, 0, 0), where the
+charge block is centered, and widens the block if the cluster needs it. A crystal
+YAML can be the input instead of the POSCAR. To write the description by hand:
+
 ## 1. Describe the crystal
 
 ```yaml

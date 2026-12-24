@@ -20,6 +20,7 @@ electron-counting rule.
   (`--restart`, also for an interrupted geometry optimization).
 - Analytic nuclear forces (including the grid-weight terms), geometry
   optimization, coordinate scans.
+- Clusters cut out of a crystal, from a POSCAR or a crystal YAML (`pyxany cut`).
 - Pseudo-hydrogen passivation (`pyxany passivate`) and point-charge (Madelung)
   embedding of ionic clusters (`pyxany embed`, [docs/embedding.md](docs/embedding.md)).
 - Element-specific X-alpha parameters: Schwarz's alpha_HF table or a
@@ -86,6 +87,7 @@ forces:
 | `pyxany forces in.yaml --compare` | analytic forces, checked against finite differences |
 | `pyxany scan in.yaml --coord bond:0,1 --range 1.0 1.6 --steps 13` | energy scan → CSV |
 | `pyxany cube in.yaml --orbital homo,lumo --esp` | cube files from the checkpoint of a finished run |
+| `pyxany cut POSCAR --center Si1 --radius 4.6 -o si29.xyz` | cut a cluster out of a crystal, with its `passivate` reference and `embed` input |
 | `pyxany passivate cluster.xyz` | add hydrogen / pseudo-hydrogen terminators |
 | `pyxany embed crystal.yaml -o charges.xyz` | point charges of the surrounding crystal (Evjen block) |
 | `pyxany gridcheck in.yaml` | integration-grid quality diagnostic |
@@ -159,7 +161,8 @@ rock salt (N = M = 6) an oxygen terminator carries 1/3 and a magnesium
 terminator 5/3, while the tetrahedral values would be 1/2 and 3/2.
 
 ```bash
-pyxany passivate cdse_cluster.xyz --coordination 4 \
+pyxany cut POSCAR --center Cd1 --shells 2 -o cdse.xyz
+pyxany passivate cdse.xyz --reference cdse_reference.xyz \
      -o cdse_h.xyz --emit-yaml cdse_h.yaml
 pyxany opt cdse_h.yaml --freeze-core      # relax only the terminators
 ```

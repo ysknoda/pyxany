@@ -7,6 +7,7 @@ opt         geometry optimization
 forces      forces only, optionally comparing analytic against finite difference
 scan        scan a bond length or angle
 cube        orbitals, densities and potential of a finished run as cube files
+cut         cut a cluster out of a crystal (POSCAR or crystal YAML)
 passivate   add pseudo-hydrogen (or real hydrogen) terminators to a cluster
 embed       point charges of the surrounding crystal (Evjen block)
 gridcheck   grid-quality diagnostic
@@ -119,6 +120,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     common(sub.add_parser("validate", help="validate an input file and stop"))
 
+    p_cut = sub.add_parser("cut", help="cut a cluster out of a crystal")
+    p_cut.add_argument("input", help="POSCAR/CONTCAR, or the crystal YAML that 'embed' reads")
+    p_cut.add_argument("--center", required=True, metavar="SITE",
+                       help="Si1 (the first Si of the file) or fractional coordinates; "
+                            "write --center=-0.25,0,0 if the first is negative")
+    rule = p_cut.add_mutually_exclusive_group(required=True)
+    rule.add_argument("--radius", type=float, metavar="ANGSTROM",
+                      help="keep every atom within this distance of the center")
+    rule.add_argument("--shells", type=int, metavar="N",
+                      help="keep the center atom and N shells of bonded neighbors")
+    p_cut.add_argument("--tolerance", type=float, default=1.20,
+                       help="bond cutoff as a multiple of the summed covalent radii")
+    p_cut.add_argument("--charge", action="append", metavar="EL=Q,...",
+                       help="formal charges, e.g. Mg=+2,O=-2; writes the input of 'embed' too")
+    p_cut.add_argument("-o", "--output", default="cluster.xyz",
+                       help="cluster file; <stem>_reference.xyz and <stem>_crystal.yaml "
+                            "are written next to it")
+    p_cut.add_argument("-q", "--quiet", action="store_true")
+
     p_p = sub.add_parser("passivate", help="add hydrogen / pseudo-hydrogen terminators")
     p_p.add_argument("structure", help="cluster .xyz file to terminate")
     p_p.add_argument("--scheme", choices=["pseudo_hydrogen", "hydrogen"],
@@ -177,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     from ..config import ConfigError
     from . import basis as basis_cmd
     from . import cube as cube_cmd
+    from . import cut as cut_cmd
     from . import embed as embed_cmd
     from . import forces as forces_cmd
     from . import gridcheck as gridcheck_cmd
@@ -190,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
 
     handlers = {
         "run": run_cmd.execute, "opt": opt_cmd.execute, "forces": forces_cmd.execute,
-        "scan": scan_cmd.execute, "cube": cube_cmd.execute, "gridcheck": gridcheck_cmd.execute,
+        "scan": scan_cmd.execute, "cube": cube_cmd.execute, "cut": cut_cmd.execute,
+        "gridcheck": gridcheck_cmd.execute,
         "validate": validate_cmd.execute, "passivate": passivate_cmd.execute,
         "embed": embed_cmd.execute, "init": init_cmd.execute, "basis": basis_cmd.execute,
         "info": info_cmd.execute,
@@ -280,7 +302,7 @@ class _Tee:
 
 
 def _completion_script(shell: str) -> str:
-    cmds = "run opt forces scan cube passivate embed gridcheck validate init basis info"
+    cmds = "run opt forces scan cube cut passivate embed gridcheck validate init basis info"
     if shell == "bash":
         return (
             "_pyxany_completion() {\n"
