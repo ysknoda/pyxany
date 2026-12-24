@@ -17,7 +17,7 @@ electron-counting rule.
 
 - Restricted and unrestricted X-alpha SCF with DIIS/EDIIS, Fermi smearing, a
   superposition-of-atomic-densities guess, and checkpoint/restart
-  (`--restart`).
+  (`--restart`, also for an interrupted geometry optimization).
 - Analytic nuclear forces (including the grid-weight terms), geometry
   optimization, coordinate scans.
 - Pseudo-hydrogen passivation (`pyxany passivate`) and point-charge (Madelung)
@@ -118,7 +118,8 @@ print(opt.converged, curve.minimum)
 The input is a YAML path, a mapping with the same keys, or a `Config`. The
 functions print nothing (`verbosity=1` prints what the command does) and write
 nothing until `write()` is called; `checkpoint="file.npz"` and `restart=` keep
-and reuse the SCF state. An unconverged calculation is returned with
+and reuse the SCF state, and `optimize(..., resumable=True)` followed by
+`optimize(..., restart=True)` continues an interrupted optimization. An unconverged calculation is returned with
 `converged == False`, so check it; a bad input raises
 `pyxany.config.ConfigError`. `result.scf` holds the matrices and orbitals, and
 `result.to_dict()` is the content of `<prefix>_results.json`.

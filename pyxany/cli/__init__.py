@@ -76,7 +76,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run = restartable(common(sub.add_parser("run", help="single-point SCF")))
     p_run.add_argument("--no-figure", action="store_true")
 
-    p_opt = restartable(common(sub.add_parser("opt", help="geometry optimization")))
+    p_opt = common(sub.add_parser("opt", help="geometry optimization"))
+    p_opt.add_argument("--restart", metavar="FILE", nargs="?", const=True, default=None,
+                       help="continue the optimization recorded in <outdir>/<prefix>_opt.jsonl "
+                            "(write the input file before this option); FILE is the SCF "
+                            "checkpoint for the first density, by default "
+                            "<outdir>/<prefix>_scf.npz if it exists")
     p_opt.add_argument("--freeze-core", action="store_true",
                        help="relax only the pseudo-hydrogen terminators")
     p_opt.add_argument("--max-steps", type=int, default=None)

@@ -1,6 +1,6 @@
 # 0018. Geometry-optimization restart
 
-- Status: Proposed
+- Status: Accepted; implemented 2026-12-24
 - Date: 2026-11-17
 - Decisions: Q98
 - Roadmap item: N4 (ADR 0016)
@@ -64,6 +64,36 @@ uninterrupted optimization gives the same result as before.
 3. `--restart` on `opt` takes an optional path as now; with no checkpoint
    file but a ledger present, the restart uses the ledger alone.
 4. `docs/input_format.md` (output table), `docs/hpc.md` (long jobs).
+
+## As implemented
+
+Details the decision left open, settled while writing the code
+(`pyxany/forces/ledger.py`):
+
+- **Several invocations in one ledger.** Each adds a `start` line. The restart
+  point is searched only in the last invocation that has a converged SCF: it
+  began at the best point of the earlier ones, and those may have used another
+  grid or alpha, whose energies cannot be compared.
+- **A finished optimization** restarts from the evaluation that met the force
+  criterion, so running it again costs one evaluation.
+- **The starting structure is checked too** (1e-4 Bohr), besides elements,
+  charges and frozen atoms: with an edited `.xyz` of the same composition the
+  ledger's geometry would silently have replaced it.
+- **The trajectory is rebuilt from the ledger** on a restart, then appended to,
+  since a kill can leave half a frame in it. The incomplete last ledger line is
+  cut from the file, or the next line would be glued to it.
+- `--restart FILE` names the SCF checkpoint; the ledger is used as well if it
+  is there. A bare `--restart` with neither file is an input error.
+- **Python:** nothing is recorded unless `resumable=True`; `restart=True`
+  implies it. `restart=FILE` without it only seeds the density.
+- `_results.json` describes the invocation that wrote it, with
+  `optimization.restarted_from` added after a restart.
+
+Checked by killing (SIGKILL) a water optimization (dz, n_r = 40, n_a = 12)
+after 4 evaluations: the restart converged 7 evaluations later to an energy
+2e-7 Ha and bond lengths 6e-4 Angstrom from the uninterrupted run (8
+evaluations). The first step of the fresh L-BFGS overshot, as it does in any
+new optimization; two of the 7 evaluations went into recovering from it.
 
 ## Consequences
 

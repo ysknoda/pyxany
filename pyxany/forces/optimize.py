@@ -19,9 +19,10 @@ from ..basis import build_basis
 from ..config import ConfigError
 from ..constants import BOHR_TO_ANG
 from ..io.xyz import append_frame
-from ..parallel import is_root, mpi_print
+from ..parallel import bcast_object, is_root, mpi_print
 from ..scf import run_scf
 from ..timing import timer
+from . import ledger as ledger_mod
 from .analytic import compute_forces, project_out_translation
 from .finite_difference import compute_forces_fd
 
@@ -46,6 +47,10 @@ class OptimizationResult:
     scf: object = None
     #: where the frames were streamed while it ran, or None
     trajectory_path: Path | None = None
+    #: recorded step this invocation continued from (ADR 0018), or None
+    restarted_from: int | None = None
+    #: |sum F| of the reported geometry before projection (None: finite differences)
+    raw_force_residual: float | None = None
 
 
 def write_trajectory(path, molecule, trajectory) -> None:
@@ -89,12 +94,32 @@ def freeze_mask(molecule, freeze) -> np.ndarray:
     return mask
 
 
+def _resume(ledger_path, molecule, frozen, f_max: float, restart, checkpoint_path):
+    """``(ledger or None, evaluation to start from or None, SCF checkpoint or None)``."""
+    record = ledger_mod.load(ledger_path)
+    if record is not None:
+        ledger_mod.check(record, ledger_path, molecule, frozen)
+    if restart is True:
+        # rank 0 decides: on a shared file system the ranks may not agree
+        found = bcast_object(checkpoint_path is not None and Path(checkpoint_path).is_file())
+        restart = checkpoint_path if found else None
+        if record is None and restart is None:
+            raise ConfigError(f"nothing to restart: neither {ledger_path} nor an SCF "
+                              f"checkpoint exists")
+    return record, record and record.restart_point(f_max), restart
+
+
 def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
-                      checkpoint_path=None, stream_trajectory: bool = True) -> OptimizationResult:
+                      checkpoint_path=None, stream: bool = True) -> OptimizationResult:
     """Relax the geometry until ``max|F| < config.optimize.f_max``.
 
-    ``stream_trajectory=False`` keeps the frames in the result only, whatever
-    ``optimize.trajectory`` says (the Python API writes no file by itself).
+    ``stream`` keeps the ledger (and the trajectory, if ``optimize.trajectory``)
+    in ``output.dir`` while it runs; without it no file is written (the Python
+    API's default).
+
+    ``restart`` is an SCF checkpoint that seeds the first density, or True for
+    ``checkpoint_path`` if that exists. With ``stream`` it also continues the
+    optimization recorded in the ledger, if there is one (ADR 0018).
     """
     opt_cfg = config.optimize
     frozen = freeze_mask(molecule, opt_cfg.freeze)
@@ -104,13 +129,35 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
 
     current = molecule.copy()
     state = {"n": 0, "best": None, "traj": [], "scf": None}
-    traj_path = None
-    if stream_trajectory and opt_cfg.trajectory and is_root():
-        # Same directory as every other output file, not the working directory.
-        out_dir = Path(config.output.dir)
+    # Same directory as every other output file, not the working directory.
+    out_dir = Path(config.output.dir)
+    ledger_path = out_dir / f"{config.output.prefix}_opt.jsonl" if stream else None
+    traj_path = (out_dir / f"{config.output.prefix}_traj.xyz"
+                 if stream and opt_cfg.trajectory else None)
+    record = begin = None
+    if restart and stream:
+        record, begin, restart = _resume(ledger_path, molecule, frozen, opt_cfg.f_max,
+                                         restart, checkpoint_path)
+    elif restart is True:
+        restart = checkpoint_path
+    first_step = record.evaluations[-1]["step"] + 1 if record and record.evaluations else 1
+    if begin:
+        current.positions = begin["positions"]
+    if stream and is_root():
         out_dir.mkdir(parents=True, exist_ok=True)
-        traj_path = out_dir / f"{config.output.prefix}_traj.xyz"
-        open(traj_path, "w").close()
+        ledger_mod.append(ledger_path, fresh=record is None, record=ledger_mod.start_record(
+            molecule, frozen, begin and begin["step"]))
+        if traj_path:
+            # rebuilt from the ledger: a kill can leave half a frame behind
+            write_trajectory(traj_path, molecule, [
+                {"step": e["step"], "E": e["energy_hartree"], "f_max": e["max_force"],
+                 "positions": e["positions"]} for e in (record.evaluations if record else [])])
+    if verbose and record:
+        mpi_print(f"  [restart] {ledger_path}: {len(record.evaluations)} evaluations recorded; "
+                  + (f"starting from evaluation {begin['step']}  "
+                     f"(E = {begin['energy_hartree']:.9f} Ha, "
+                     f"max|F| = {begin['max_force']:.3e} Ha/Bohr)" if begin else
+                     "none has a converged SCF, so starting from the input structure"))
 
     if verbose:
         mpi_print("=" * 78)
@@ -134,6 +181,7 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
         config.forces, "project_translation", True)
 
     def energy_and_gradient(x: np.ndarray):
+        residual = None
         pos = current.positions
         pos[moving] = x.reshape(-1, 3)
         current.positions = pos
@@ -151,18 +199,25 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
                 forces = project_out_translation(forces)
         else:
             forces = compute_forces(result, config, project=project)
+            residual = getattr(compute_forces, "last_translation_residual", None)
         state["n"] += 1
+        step = first_step + state["n"] - 1
         f_move = forces[moving]
         f_max = float(np.abs(f_move).max())
         if verbose:
-            mpi_print(f"  {state['n']:>4}  {result.total_energy:>17.9f}  {f_max:>11.3e}  "
+            mpi_print(f"  {step:>4}  {result.total_energy:>17.9f}  {f_max:>11.3e}  "
                       f"{float(np.sqrt(np.mean(f_move**2))):>11.3e}")
-        state["traj"].append({"step": state["n"], "E": result.total_energy,
+        if ledger_path:
+            # before the optimizer sees the values, so that a kill loses at most
+            # the evaluation in progress
+            ledger_mod.append(ledger_path, ledger_mod.evaluation_record(
+                step, current.positions, result.total_energy, forces, f_max, result.converged))
+        state["traj"].append({"step": step, "E": result.total_energy,
                               "f_max": f_max, "scf_converged": bool(result.converged),
                               "positions": current.positions.copy()})
-        if traj_path:
+        if traj_path and is_root():
             append_frame(traj_path, current, _frame_comment(state["traj"][-1]))
-        record = (result.total_energy, forces.copy(), current.positions.copy(), result)
+        record = (result.total_energy, forces.copy(), current.positions.copy(), result, residual)
         # Keep the evaluation the result will report: the lowest energy (which is
         # where L-BFGS-B ends, res.x) -- not simply the last one, which is often a
         # rejected line-search trial whose geometry, energy and forces do not
@@ -193,7 +248,7 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
         except _Converged:
             pass
 
-    energy, forces, positions, state["scf"] = state["best"]
+    energy, forces, positions, state["scf"], residual = state["best"]
     current.positions = positions
     f_max = float(np.abs(forces[moving]).max())
     converged = f_max < opt_cfg.f_max
@@ -214,7 +269,9 @@ def optimize_geometry(molecule, config, verbose: int = 1, restart=None,
     return OptimizationResult(converged=converged, molecule=current, energy=energy,
                               forces=forces, n_steps=state["n"],
                               trajectory=state["traj"], scf=state["scf"],
-                              trajectory_path=traj_path)
+                              trajectory_path=traj_path,
+                              restarted_from=begin and begin["step"],
+                              raw_force_residual=residual)
 
 
 def _report_geometry(molecule, verbose: int) -> None:

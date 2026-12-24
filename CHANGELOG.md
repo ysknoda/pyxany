@@ -9,6 +9,16 @@
   object. They print and write nothing unless asked; `result.write(outdir)`
   writes the files of the command, `result.to_dict()` is the content of
   `_results.json`. The commands `run`, `opt` and `scan` now call the same code.
+- `pyxany opt --restart` continues an interrupted geometry optimization (N4,
+  ADR 0018). Every evaluation is recorded in `<prefix>_opt.jsonl`; the restart
+  begins at the lowest-energy recorded geometry and appends to the ledger and
+  the trajectory. In Python: `optimize(resumable=True)`, `optimize(restart=True)`.
+
+### Changed
+
+- `pyxany opt --restart FILE` also continues the recorded optimization when its
+  ledger is in the output directory. It used to restart from the input
+  structure and overwrite the trajectory.
 
 ### Fixed
 
@@ -16,6 +26,8 @@
   note before the JSON on stdout, so the output did not parse. `-q` now
   suppresses the note.
 - `pyxany scan --steps 0` is an input error (exit code 1), not a runtime error.
+- After an unconverged optimization the reported raw |sum F| was that of the
+  last evaluation, not of the reported geometry.
 
 ## 0.2.0a5 (2026-12-24)
 

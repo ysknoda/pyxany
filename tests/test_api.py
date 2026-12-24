@@ -240,7 +240,8 @@ def test_optimize_equals_the_command(co, tmp_path, capfd):
     assert len(result.trajectory) == cli["optimization"]["n_evaluations"]
     assert result.energy == pytest.approx(cli["energies_hartree"]["E_total"], abs=1e-9)
     result.write("api")
-    assert files("api") == files("cli") - {"co_scf.npz"}
+    # the checkpoint and the ledger are kept for a restart, not results
+    assert files("api") == files("cli") - {"co_scf.npz", "co_opt.jsonl"}
     for name in ("co_traj.xyz", "co_final.xyz", "co_results.txt"):
         assert Path("cli", name).read_text() == Path("api", name).read_text(), name
 

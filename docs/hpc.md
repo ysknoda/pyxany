@@ -114,3 +114,28 @@ restart converge a little more slowly than an uninterrupted run would.
 Files are written by rank 0 to a temporary name and renamed into place, so a
 kill during the write leaves the previous checkpoint intact. `opt` and `scan`
 also start every SCF from the previous point's density.
+
+### Restarting a geometry optimization
+
+`pyxany opt` also records every energy/gradient evaluation in
+`<output.dir>/<prefix>_opt.jsonl`. A killed optimization, or one that ran out of
+`optimize.max_steps`, continues with
+
+```bash
+pyxany opt cluster.yaml --restart
+```
+
+(input file first: a word after `--restart` is taken as the name of an SCF
+checkpoint, by default `<prefix>_scf.npz`). At most the evaluation in progress
+is lost. The new run starts from the lowest-energy recorded geometry whose SCF
+converged, seeds its density from the checkpoint, and appends to the ledger and
+the trajectory; `max_steps` counts from zero again. The optimizer's own memory
+is not stored, so expect a few extra evaluations, the first of them often an
+overshoot with a large force.
+
+The input must describe the same job: a ledger for other elements, another
+charge, multiplicity, set of frozen atoms or starting structure is refused.
+Basis-independent settings such as the grid may change between restarts; the
+checkpoint is refused if the basis or alpha changed (delete it, and the ledger
+alone is used). **Without `--restart` the ledger and the trajectory are
+replaced.**

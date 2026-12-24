@@ -175,24 +175,31 @@ class OptimizeResult(RunResult):
 
     @property
     def trajectory(self) -> list[dict]:
-        """Every energy/gradient evaluation: step, E, f_max, scf_converged, positions (Bohr)."""
+        """Each energy/gradient evaluation: step, E, f_max, scf_converged, positions (Bohr).
+
+        Those of this call; after a restart the earlier ones are in the ledger.
+        """
         return self.optimization.trajectory
 
     def _extra(self) -> dict:
-        return {"optimization": {
+        block = {
             "converged": bool(self.optimization.converged),
             "n_evaluations": self.optimization.n_steps,
             "energies": [float(t["E"]) for t in self.trajectory],
             "max_force": [float(t["f_max"]) for t in self.trajectory],
-        }}
+        }
+        if self.optimization.restarted_from is not None:
+            block["restarted_from"] = self.optimization.restarted_from
+        return {"optimization": block}
 
     def write(self, outdir=None) -> list[Path]:
         """Write what ``pyxany opt`` writes; see :meth:`RunResult.write`."""
         if not is_root():
             return []
         out = _Output(self.config, outdir)
-        if self.config.optimize.trajectory and self.optimization.trajectory_path is None:
-            # not streamed to disk while it ran
+        if self.config.optimize.trajectory and (
+                out.dir / f"{out.prefix}_traj.xyz" != self.optimization.trajectory_path):
+            # not already streamed there while it ran
             write_trajectory(out.path("_traj.xyz"), self.molecule, self.trajectory)
         write_xyz(out.path("_final.xyz"), self.molecule,
                   f"{self.molecule.name}  optimized  E = {self.energy:.9f} Ha")
@@ -287,11 +294,23 @@ def run(config, *, overrides: dict | None = None, restart=None, checkpoint=None,
 
 
 def optimize(config, *, overrides: dict | None = None, restart=None, checkpoint=None,
-             verbosity: int | None = None) -> OptimizeResult:
-    """Geometry optimization, controlled by the ``optimize`` section; see :func:`run`."""
-    return _call(config, overrides, verbosity,
-                 lambda cfg, mol: relax(cfg, mol, restart=restart, checkpoint=checkpoint,
-                                        stream=False))
+             resumable: bool = False, verbosity: int | None = None) -> OptimizeResult:
+    """Geometry optimization, controlled by the ``optimize`` section; see :func:`run`.
+
+    resumable   keep ``<prefix>_opt.jsonl``, ``_traj.xyz`` and ``_scf.npz`` in
+                ``output.dir`` while it runs, as ``pyxany opt`` does
+    restart     True continues the optimization recorded there (and implies
+                ``resumable``); a file is an SCF checkpoint that seeds the first
+                density
+    """
+    stream = resumable or restart is True
+
+    def body(cfg, mol):
+        path = checkpoint
+        if stream and path is None:
+            path = Path(cfg.output.dir) / f"{cfg.output.prefix}_scf.npz"
+        return relax(cfg, mol, restart=restart, checkpoint=path, stream=stream)
+    return _call(config, overrides, verbosity, body)
 
 
 def scan(config, coord: str, start: float, stop: float, steps: int = 11, *,
@@ -397,13 +416,12 @@ def single_point(cfg: Config, molecule, *, restart=None, checkpoint=None) -> Run
 
 
 def relax(cfg: Config, molecule, *, restart=None, checkpoint=None, stream: bool) -> OptimizeResult:
-    """The calculation of :func:`optimize`; ``stream`` appends each step to output.dir."""
+    """The calculation of :func:`optimize`; ``stream`` records each step in output.dir."""
     cfg.optimize.enabled = True
     res = optimize_geometry(molecule, cfg, verbose=cfg.runtime.verbosity, restart=restart,
-                            checkpoint_path=checkpoint, stream_trajectory=stream)
-    residual = (None if cfg.forces.method == "finite_difference"
-                else compute_forces.last_translation_residual)
-    return OptimizeResult(res.scf, cfg, res.forces, None, residual, optimization=res)
+                            checkpoint_path=checkpoint, stream=stream)
+    return OptimizeResult(res.scf, cfg, res.forces, None, res.raw_force_residual,
+                          optimization=res)
 
 
 def scan_points(cfg: Config, molecule, coord: str, start: float, stop: float, steps: int, *,

@@ -209,6 +209,7 @@ pyxany run water.yaml --set scf.alpha=0.75 --set grid.n_r=40 --basis dzp -o /scr
 | `<prefix>_results.json` | energies, electron counts, forces, eigenvalues, charges (strict JSON: non-finite values are `null`) |
 | `<prefix>_final.xyz` | the geometry used (or reached) |
 | `<prefix>_traj.xyz` | optimization trajectory |
+| `<prefix>_opt.jsonl` | optimization ledger for `opt --restart`: one JSON line per evaluation with `step`, `positions_bohr`, `energy_hartree`, `forces_hartree_per_bohr`, `max_force`, `scf_converged` (ADR 0018) |
 | `<prefix>_results.png` | six-panel summary figure |
 | `<prefix>_timing.json` | per-section wall times |
 | `<prefix>_scan.csv` | `pyxany scan` output |
